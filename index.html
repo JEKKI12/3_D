@@ -1,0 +1,2542 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#05080c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>3D AR Skaner</title>
+<link rel="icon" href="data:,">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  :root {
+    --bg: #05080c; --panel: rgba(10, 16, 24, 0.78); --line: rgba(255,255,255,0.12);
+    --txt: #e9f1f7; --mut: #8ea3b5; --acc: #1de9b6; --warn: #ffd43b; --bad: #ff5252;
+    --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--txt);
+    font: 14px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden;
+    overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+  #app { position: fixed; inset: 0; height: 100dvh; width: 100vw; overflow: hidden; touch-action: none; }
+  #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #ui { position: absolute; inset: 0; pointer-events: none; }
+  #hud { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #touch { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
+  .pe { pointer-events: auto; }
+
+  #topbar { position: absolute; left: 0; right: 0; top: calc(var(--safe-t) + 46px); display: grid;
+    grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 0 8px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px 2px;
+    text-align: center; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .stat b { display: block; font-size: 13px; font-variant-numeric: tabular-nums; color: #fff; }
+  .stat span { font-size: 10px; color: var(--mut); }
+  #statusLine { position: absolute; left: 8px; right: 8px; top: calc(var(--safe-t) + 96px); display: flex; gap: 6px;
+    flex-wrap: wrap; font-size: 11px; }
+  .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; color: var(--mut); }
+  .chip.ok { color: var(--acc); } .chip.bad { color: var(--bad); } .chip.wrn { color: var(--warn); }
+  #aiBar { position: absolute; left: 8px; right: 8px; top: calc(var(--safe-t) + 122px); height: 22px; border-radius: 11px;
+    background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+  #aiBarFill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background: linear-gradient(90deg, #00bfa5, #1de9b6); transition: width .2s; }
+  #aiBarText { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; text-shadow: 0 1px 2px #000; }
+  #depthThumb { position: absolute; left: 8px; top: calc(var(--safe-t) + 150px); width: 72px; border-radius: 8px;
+    border: 1px solid var(--line); background: #000; opacity: .9; }
+  #warn { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); background: rgba(255,82,82,.92);
+    color: #fff; font-weight: 700; padding: 10px 16px; border-radius: 12px; text-align: center; max-width: 86vw; }
+  #toast { position: absolute; left: 50%; bottom: calc(var(--safe-b) + 210px); transform: translateX(-50%); max-width: 92vw;
+    display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .toast { background: rgba(12,18,26,.94); border: 1px solid var(--line); padding: 8px 12px; border-radius: 10px; font-size: 13px;
+    animation: tin .2s ease-out; text-align: center; }
+  .toast.bad { border-color: var(--bad); } .toast.ok { border-color: var(--acc); } .toast.wrn { border-color: var(--warn); }
+  @keyframes tin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  #bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 10px calc(var(--safe-b) + 10px);
+    background: linear-gradient(180deg, transparent, rgba(0,0,0,.65) 30%); display: flex; flex-direction: column; gap: 8px; }
+  .seg { display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 3px; gap: 3px; }
+  .seg button { flex: 1; border: 0; background: transparent; color: var(--mut); padding: 9px 4px; border-radius: 9px;
+    font: inherit; font-size: 13px; font-weight: 600; }
+  .seg button.on { background: rgba(29,233,182,.18); color: var(--acc); }
+  .seg button:disabled { opacity: .35; }
+  .mainrow { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
+  .round { width: 50px; height: 50px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel);
+    color: #fff; font-size: 20px; display: flex; align-items: center; justify-content: center; }
+  .round small { display: none; }
+  .big { width: 78px; height: 78px; border-radius: 50%; border: 4px solid #fff; background: var(--acc); color: #00261e;
+    font-size: 28px; font-weight: 800; box-shadow: 0 0 0 4px rgba(29,233,182,.25); }
+  .big.rec { background: var(--bad); color: #fff; box-shadow: 0 0 0 6px rgba(255,82,82,.3); }
+  button { cursor: pointer; }
+  button:active { transform: scale(.96); }
+
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 78dvh; overflow-y: auto; background: rgba(8,12,18,.97);
+    border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; padding: 14px 16px calc(var(--safe-b) + 16px); touch-action: pan-y; }
+  .sheet h3 { margin: 4px 0 10px; font-size: 16px; display: flex; justify-content: space-between; align-items: center; }
+  .sheet h4 { margin: 14px 0 6px; font-size: 13px; color: var(--acc); }
+  .fld { margin: 8px 0; }
+  .fld label { display: flex; justify-content: space-between; font-size: 13px; color: var(--mut); }
+  .fld label b { color: #fff; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--acc); height: 28px; }
+  .chk { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13px; }
+  .chk input { width: 20px; height: 20px; accent-color: var(--acc); }
+  .btn { border: 1px solid var(--line); background: #13202c; color: #fff; padding: 10px 12px; border-radius: 10px; font: inherit; font-weight: 600; }
+  .btn.acc { background: var(--acc); color: #00261e; border: 0; }
+  .btn.bad { background: #3a1214; border-color: var(--bad); color: #ffb4b4; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .x { background: none; border: 0; color: #fff; font-size: 22px; }
+  .note { font-size: 12px; color: var(--mut); }
+
+  #inspectBar { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(var(--safe-b) + 12px);
+    background: rgba(8,12,18,.93); border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; }
+  #inspectTop { position: absolute; left: 8px; right: 8px; top: calc(var(--safe-t) + 8px); display: flex; justify-content: space-between; gap: 8px; }
+
+  #start { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 24px; text-align: center; background: radial-gradient(circle at 50% 30%, #0f2a2a, #05080c 70%); overflow-y: auto; }
+  #start h1 { font-size: 26px; margin: 0 0 6px; }
+  #start p { color: var(--mut); max-width: 460px; margin: 6px auto; font-size: 14px; }
+  #start .btn { width: min(360px, 90vw); margin: 6px 0; padding: 14px; font-size: 16px; }
+  #start ul { text-align: left; color: var(--mut); font-size: 13px; max-width: 420px; padding-left: 18px; }
+  .logo { width: 84px; height: 84px; border-radius: 22px; margin-bottom: 14px; background: conic-gradient(from 0deg, #1de9b6, #2196f3, #7c4dff, #1de9b6);
+    display: flex; align-items: center; justify-content: center; font-size: 40px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="gl"></canvas>
+  <div id="ui">
+    <canvas id="hud"></canvas>
+    <div id="touch"></div>
+
+    <div id="topbar">
+      <div class="stat"><b id="sPitch">0°</b><span>Pitch</span></div>
+      <div class="stat"><b id="sRoll">0°</b><span>Roll</span></div>
+      <div class="stat"><b id="sAz">0°</b><span>Azimut</span></div>
+      <div class="stat"><b id="sPts">0</b><span>Nuqtalar</span></div>
+      <div class="stat"><b id="sTris">0</b><span>Uchburchak</span></div>
+      <div class="stat"><b id="sCov">0%</b><span>Qamrov</span></div>
+    </div>
+    <div id="statusLine">
+      <span class="chip" id="cMode">Rejim</span>
+      <span class="chip" id="cAI">AI: yuklanmagan</span>
+      <span class="chip" id="cPose">Holat</span>
+      <span class="chip" id="cFps">0 FPS</span>
+    </div>
+    <div id="aiBar" hidden><div id="aiBarFill"></div><div id="aiBarText">AI model yuklanmoqda…</div></div>
+    <canvas id="depthThumb" width="96" height="128" hidden></canvas>
+    <div id="warn" hidden>⚠️ Juda tez harakat!<br><small>Sekinroq aylantiring — yozish vaqtincha toʻxtatildi</small></div>
+    <div id="toast"></div>
+
+    <div id="bottom" class="pe">
+      <div class="seg" id="modeSel">
+        <button data-mode="ai">🧠 AI Chuqurlik</button>
+        <button data-mode="xr">📡 WebXR</button>
+        <button data-mode="flow">⚡ Optik oqim</button>
+      </div>
+      <div class="seg" id="scenSel">
+        <button data-scen="room">🏠 Xona / Atrof</button>
+        <button data-scen="object">🏺 Buyum 360°</button>
+      </div>
+      <div class="mainrow">
+        <button class="round" id="btnSettings" title="Sozlamalar">⚙️</button>
+        <button class="round" id="btnKf" title="Kalit-kadr olish">📸</button>
+        <button class="big" id="btnScan" title="Skanerlash">▶</button>
+        <button class="round" id="btnInspect" title="3D koʻrish">🧊</button>
+        <button class="round" id="btnReset" title="Qayta boshlash">⟲</button>
+      </div>
+    </div>
+
+    <div id="inspectTop" class="pe" hidden>
+      <button class="btn" id="btnBack">← Skanerga qaytish</button>
+      <span class="chip" id="cInspect">3D koʻruvchi</span>
+    </div>
+    <div id="inspectBar" class="pe" hidden>
+      <div class="seg" id="viewSel">
+        <button data-view="mesh">Rangli Mesh</button>
+        <button data-view="wire">Wireframe</button>
+        <button data-view="points">Nuqtalar</button>
+        <button data-view="depth">Chuqurlik</button>
+      </div>
+      <div class="fld"><label>Fonni masofa boʻyicha kesish (radius) <b id="vClip">∞</b></label>
+        <input type="range" id="clipSlider" min="0" max="100" value="100"></div>
+      <div class="grid2">
+        <button class="btn" id="btnClean">🧹 Shovqinni tozalash</button>
+        <button class="btn" id="btnApplyClip">✂️ Kesishni qoʻllash</button>
+      </div>
+      <h4 style="margin:10px 0 6px;color:var(--acc);font-size:13px">Yuklab olish</h4>
+      <div class="grid4">
+        <button class="btn acc" data-fmt="glb">.GLB</button>
+        <button class="btn acc" data-fmt="obj">.OBJ</button>
+        <button class="btn acc" data-fmt="ply">.PLY</button>
+        <button class="btn acc" data-fmt="stl">.STL</button>
+      </div>
+      <div class="chk"><input type="checkbox" id="expPoints"><label for="expPoints">OBJ/PLY ga mesh oʻrniga nuqtalar bulutini yozish</label></div>
+    </div>
+
+    <div id="sheet" class="sheet pe" hidden>
+      <h3>Sozlamalar <button class="x" id="btnCloseSheet">✕</button></h3>
+      <h4>Kamera va AR qoplama</h4>
+      <div class="fld"><label>Kamera FOV (uzun tomon, 1:1 moslash) <b id="vFov"></b></label><input type="range" id="fov" min="45" max="85" step="0.5"></div>
+      <div class="chk"><input type="checkbox" id="showPoints"><label for="showPoints">Qamrov nuqtalarini koʻrsatish (firuza = zich, sariq = siyrak)</label></div>
+      <div class="chk"><input type="checkbox" id="showMesh"><label for="showMesh">Mesh toʻrini koʻrsatish</label></div>
+      <div class="chk"><input type="checkbox" id="showGaps"><label for="showGaps">Yetishmayotgan joylar (qizil kontur)</label></div>
+      <h4>Skanerlash</h4>
+      <div class="fld"><label>Zichlik ⟷ Tozalik (voksel oʻlchami) <b id="vVoxel"></b></label><input type="range" id="voxel" min="0.004" max="0.05" step="0.001"></div>
+      <div class="fld"><label>Kalit-kadr burchagi <b id="vKf"></b></label><input type="range" id="kfAngle" min="2" max="10" step="0.5"></div>
+      <div class="fld"><label>Harakat tezligi chegarasi <b id="vSpeed"></b></label><input type="range" id="speedLimit" min="40" max="220" step="5"></div>
+      <div class="fld"><label>Chuqurlik sakrash chegarasi (yirtilish) <b id="vJump"></b></label><input type="range" id="jump" min="0.02" max="0.25" step="0.01"></div>
+      <div class="fld"><label>AI kirish oʻlchami (aniqlik ⟷ tezlik) <b id="vAi"></b></label><input type="range" id="aiSize" min="196" max="518" step="28"></div>
+      <h4>Buyum (360°) rejimi</h4>
+      <div class="fld"><label>Buyumgacha masofa <b id="vDist"></b></label><input type="range" id="objDist" min="0.3" max="1.5" step="0.05"></div>
+      <div class="fld"><label>Buyum radiusi (fon kesish chegarasi) <b id="vRad"></b></label><input type="range" id="objRadius" min="0.08" max="1.0" step="0.02"></div>
+      <p class="note">Buyum markazini belgilash uchun ekranga bir marta bosing. Markaz nishonini buyum ustida ushlab, atrofidan aylaning.</p>
+      <h4>Xona rejimi</h4>
+      <div class="fld"><label>Taxminiy oʻrtacha masofa (boshlangʻich masshtab) <b id="vRoom"></b></label><input type="range" id="roomDist" min="0.5" max="5" step="0.1"></div>
+      <div class="fld"><label>Maksimal chuqurlik <b id="vMaxD"></b></label><input type="range" id="maxDepth" min="1" max="10" step="0.5"></div>
+      <h4>Xotira limitlari</h4>
+      <div class="fld"><label>Maks. nuqtalar <b id="vMaxP"></b></label><input type="range" id="maxPoints" min="50000" max="1000000" step="50000"></div>
+      <div class="fld"><label>Maks. uchburchaklar <b id="vMaxT"></b></label><input type="range" id="maxTris" min="20000" max="600000" step="20000"></div>
+      <div class="grid2" style="margin-top:12px">
+        <button class="btn" id="btnReloadAI">🧠 AI ni qayta yuklash</button>
+        <button class="btn bad" id="btnResetAll">🗑️ Skanni tozalash</button>
+      </div>
+      <p class="note" id="envNote"></p>
+    </div>
+  </div>
+
+  <div id="start">
+    <div class="logo">🧊</div>
+    <h1>3D AR Skaner</h1>
+    <p>Telefon kamerasi, giroskop va brauzer ichidagi AI chuqurlik modeli yordamida buyum yoki xonaning rangli 3D modelini real vaqtda yarating.</p>
+    <button class="btn acc" id="btnStart">📷 Kamera va datchiklarni yoqish</button>
+    <button class="btn" id="btnDemo">🖥️ Simulyatsiya / Demo (kompyuter uchun)</button>
+    <ul>
+      <li><b>AI Chuqurlik</b> — Depth Anything V2 (birinchi ochilishda ~27–50 MB yuklanadi, keyin brauzer keshidan tez ochiladi).</li>
+      <li><b>WebXR</b> — ARCore qoʻllab-quvvatlanadigan Android Chrome da haqiqiy 6DoF.</li>
+      <li><b>Optik oqim</b> — model kutmasdan darhol ishlaydi.</li>
+    </ul>
+    <p class="note" id="secureNote"></p>
+  </div>
+</div>
+
+<script type="text/plain" id="depthWorkerSrc">
+import { pipeline, env, RawImage } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3/dist/transformers.min.js';
+
+const MODEL = 'onnx-community/depth-anything-v2-small';
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+try {
+  if (!self.crossOriginIsolated && env.backends && env.backends.onnx && env.backends.onnx.wasm) {
+    env.backends.onnx.wasm.numThreads = 1;
+  }
+} catch (e) { /* ignore */ }
+
+let pipe = null;
+let loading = false;
+let inputSize = 266;
+const files = {};
+
+function onProgress(p) {
+  if (!p) return;
+  if (p.status === 'progress' && p.file) {
+    files[p.file] = { loaded: p.loaded || 0, total: p.total || 0 };
+    let L = 0, T = 0;
+    for (const k in files) { L += files[k].loaded; T += files[k].total; }
+    postMessage({ type: 'progress', pct: T > 0 ? (L / T) * 100 : 0, loaded: L, total: T });
+  } else if (p.status === 'initiate' || p.status === 'download') {
+    postMessage({ type: 'status', text: 'Yuklanmoqda: ' + (p.file || '') });
+  } else if (p.status === 'done' && p.file) {
+    if (files[p.file]) files[p.file].loaded = files[p.file].total;
+  }
+}
+
+function applySize() {
+  try {
+    const ip = pipe && pipe.processor && pipe.processor.image_processor;
+    if (ip) ip.size = { width: inputSize, height: inputSize };
+  } catch (e) { /* ignore */ }
+}
+
+function halfToFloat(h) {
+  const s = (h & 0x8000) >> 15, e = (h & 0x7C00) >> 10, f = h & 0x03FF;
+  if (e === 0) return (s ? -1 : 1) * Math.pow(2, -14) * (f / 1024);
+  if (e === 31) return f ? NaN : (s ? -Infinity : Infinity);
+  return (s ? -1 : 1) * Math.pow(2, e - 15) * (1 + f / 1024);
+}
+
+function tensorToFloat32(t) {
+  const d = t.data;
+  if (d instanceof Float32Array) return new Float32Array(d);
+  if (t.type === 'float16' && d instanceof Uint16Array) {
+    const out = new Float32Array(d.length);
+    for (let i = 0; i < d.length; i++) out[i] = halfToFloat(d[i]);
+    return out;
+  }
+  return Float32Array.from(d, Number);
+}
+
+async function load(prefer) {
+  if (loading) return;
+  loading = true;
+  pipe = null;
+  const attempts = [];
+  let gpuOk = false, f16 = false;
+  if (prefer !== 'wasm' && self.navigator && self.navigator.gpu) {
+    try {
+      const adapter = await self.navigator.gpu.requestAdapter();
+      if (adapter) { gpuOk = true; f16 = adapter.features && adapter.features.has('shader-f16'); }
+    } catch (e) { gpuOk = false; }
+  }
+  if (gpuOk) {
+    if (f16) attempts.push({ device: 'webgpu', dtype: 'fp16' });
+    attempts.push({ device: 'webgpu', dtype: 'fp32' });
+  }
+  attempts.push({ device: 'wasm', dtype: 'q8' });
+  attempts.push({ device: 'wasm', dtype: 'fp32' });
+  for (const a of attempts) {
+    try {
+      postMessage({ type: 'status', text: 'Ishga tushirilmoqda: ' + a.device.toUpperCase() + ' / ' + a.dtype });
+      const p = await pipeline('depth-estimation', MODEL, { device: a.device, dtype: a.dtype, progress_callback: onProgress });
+      pipe = p;
+      applySize();
+      const warm = new RawImage(new Uint8ClampedArray(64 * 48 * 4).fill(128), 64, 48, 4);
+      const t0 = performance.now();
+      const out = await pipe(warm);
+      const v = tensorToFloat32(out.predicted_depth);
+      if (!v.length || !Number.isFinite(v[0])) throw new Error('Notoʻgʻri natija');
+      postMessage({ type: 'ready', device: a.device, dtype: a.dtype, warmMs: performance.now() - t0 });
+      loading = false;
+      return;
+    } catch (e) {
+      pipe = null;
+      postMessage({ type: 'warn', msg: a.device + '/' + a.dtype + ': ' + (e && e.message ? e.message : String(e)) });
+    }
+  }
+  loading = false;
+  postMessage({ type: 'error', msg: 'AI modelni hech bir backend (WebGPU/WASM) da ishga tushirib boʻlmadi.' });
+}
+
+self.onmessage = async (ev) => {
+  const m = ev.data;
+  if (m.type === 'init') {
+    if (m.size) inputSize = m.size;
+    load(m.prefer);
+  } else if (m.type === 'size') {
+    inputSize = m.size;
+    applySize();
+  } else if (m.type === 'infer') {
+    if (!pipe) { postMessage({ type: 'inferError', id: m.id, msg: 'Model tayyor emas' }); return; }
+    try {
+      const t0 = performance.now();
+      const img = new RawImage(new Uint8ClampedArray(m.buffer), m.width, m.height, 4);
+      const out = await pipe(img);
+      const pd = out.predicted_depth;
+      const dims = pd.dims;
+      const h = dims[dims.length - 2], w = dims[dims.length - 1];
+      const data = tensorToFloat32(pd);
+      postMessage({ type: 'depth', id: m.id, width: w, height: h, data, ms: performance.now() - t0 }, [data.buffer]);
+    } catch (e) {
+      postMessage({ type: 'inferError', id: m.id, msg: e && e.message ? e.message : String(e) });
+    }
+  }
+};
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
+import { STLExporter } from 'three/addons/exporters/STLExporter.js';
+import { PLYExporter } from 'three/addons/exporters/PLYExporter.js';
+
+/* =====================================================================
+   0. Yordamchi funksiyalar
+   ===================================================================== */
+const $ = (id) => document.getElementById(id);
+const DEG = Math.PI / 180, RAD = 180 / Math.PI;
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const fmtInt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : String(n | 0));
+
+const SRGB2LIN = new Float32Array(256);
+for (let i = 0; i < 256; i++) {
+  const c = i / 255;
+  SRGB2LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+function turboJS(x) {
+  x = clamp(x, 0, 1);
+  const r = 0.13572138 + x * (4.61539260 + x * (-42.66032258 + x * (132.13108234 + x * (-152.94239396 + x * 59.28637943))));
+  const g = 0.09140261 + x * (2.19418839 + x * (4.84296658 + x * (-14.18503333 + x * (4.27729857 + x * 2.82956604))));
+  const b = 0.10667330 + x * (12.64194608 + x * (-60.58204836 + x * (110.36276771 + x * (-89.90310912 + x * 27.34824973))));
+  return [clamp(r, 0, 1) * 255 | 0, clamp(g, 0, 1) * 255 | 0, clamp(b, 0, 1) * 255 | 0];
+}
+
+function medianOf(arr) {
+  if (!arr.length) return NaN;
+  const a = Float32Array.from(arr).sort();
+  return a[a.length >> 1];
+}
+
+function toast(msg, type = 'info', ms = 2800) {
+  const box = $('toast');
+  for (const c of box.children) if (c.textContent === msg) return; // takroriy xabarlarni koʻpaytirmaslik
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type === 'info' ? '' : type);
+  el.textContent = msg;
+  box.appendChild(el);
+  while (box.children.length > 3) box.firstChild.remove();
+  setTimeout(() => el.remove(), ms);
+}
+
+window.addEventListener('error', (e) => { console.error(e.error || e.message); toast('Xato: ' + (e.message || 'nomaʼlum'), 'bad', 5000); });
+window.addEventListener('unhandledrejection', (e) => { console.error(e.reason); toast('Xato: ' + ((e.reason && e.reason.message) || e.reason), 'bad', 5000); });
+
+/* =====================================================================
+   1. Sozlamalar va holat
+   ===================================================================== */
+const DEFAULTS = {
+  mode: 'ai', scenario: 'object', fov: 68, voxel: 0.012, kfAngle: 5, speedLimit: 110, jump: 0.06, aiSize: 266,
+  objDist: 0.7, objRadius: 0.3, roomDist: 2.0, maxDepth: 5, maxPoints: 300000, maxTris: 200000,
+  showPoints: true, showMesh: true, showGaps: true,
+};
+const S = Object.assign({}, DEFAULTS);
+try { Object.assign(S, JSON.parse(localStorage.getItem('ar3d-settings') || '{}')); } catch (e) { /* ignore */ }
+if (S.mode === 'xr') S.mode = 'ai';
+function saveSettings() { try { localStorage.setItem('ar3d-settings', JSON.stringify(S)); } catch (e) { /* ignore */ } }
+
+const ST = {
+  started: false, running: false, demo: false, inspect: false, xr: false, contextLost: false,
+  quat: new THREE.Quaternion(), pos: new THREE.Vector3(), prevQuat: new THREE.Quaternion(),
+  angSpeed: 0, gyroRate: 0, linAcc: 0, fast: false, fastUntil: 0,
+  objCenter: new THREE.Vector3(), objCenterSet: false, marker: { x: 0, y: 0 },
+  ai: { worker: null, ready: false, loading: false, device: '', dtype: '', lastMs: 0, failed: false },
+  isInferring: false, inferStart: 0, kfId: 0, kfCount: 0, pendingKf: new Map(),
+  lastKf: { q: new THREE.Quaternion(), c: new THREE.Vector3(), t: 0 }, forceKf: false,
+  k: null, poseOk: false, voInliers: 0,
+  xrSupported: false, xrSession: null,
+  fps: 0, fpsAcc: 0, fpsN: 0,
+};
+
+/* =====================================================================
+   2. Renderer, sahna, kameralar
+   ===================================================================== */
+const glCanvas = $('gl');
+const video = $('video');
+const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const gl = renderer.getContext();
+
+const scene = new THREE.Scene();
+const arCam = new THREE.PerspectiveCamera(60, 1, 0.02, 100);
+const inspCam = new THREE.PerspectiveCamera(55, 1, 0.005, 500);
+const controls = new OrbitControls(inspCam, glCanvas);
+controls.enabled = false;
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+
+glCanvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  ST.contextLost = true;
+  toast('WebGL konteksti yoʻqoldi — tiklanishi kutilmoqda…', 'bad', 5000);
+}, false);
+glCanvas.addEventListener('webglcontextrestored', () => {
+  ST.contextLost = false;
+  cloud.markAllDirty();
+  meshAcc.markAllDirty();
+  toast('WebGL tiklandi', 'ok');
+}, false);
+
+// --- Shaderlar (umumiy GLSL)
+const GLSL_COMMON = /* glsl */`
+vec3 turbo(float x) {
+  x = clamp(x, 0.0, 1.0);
+  vec4 v4 = vec4(1.0, x, x * x, x * x * x);
+  vec2 v2 = v4.zw * v4.z;
+  return clamp(vec3(
+    dot(v4, vec4(0.13572138, 4.61539260, -42.66032258, 132.13108234)) + dot(v2, vec2(-152.94239396, 59.28637943)),
+    dot(v4, vec4(0.09140261, 2.19418839, 4.84296658, -14.18503333)) + dot(v2, vec2(4.27729857, 2.82956604)),
+    dot(v4, vec4(0.10667330, 12.64194608, -60.58204836, 110.36276771)) + dot(v2, vec2(-89.90310912, 27.34824973))
+  ), 0.0, 1.0);
+}
+vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
+`;
+
+const pointsMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uSize: { value: 0.012 }, uViewportH: { value: 800 }, uMode: { value: 1 }, uDense: { value: 3 },
+    uClipR: { value: 1e9 }, uCenter: { value: new THREE.Vector3() }, uNear: { value: 0.2 }, uFar: { value: 5 }, uOpacity: { value: 1 },
+  },
+  vertexColors: true,
+  vertexShader: /* glsl */`
+    attribute float aCount;
+    uniform float uSize, uViewportH, uClipR;
+    uniform vec3 uCenter;
+    varying vec3 vCol; varying float vCount; varying float vDist; varying float vClip;
+    void main() {
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vClip = distance(wp.xyz, uCenter) > uClipR ? 1.0 : 0.0;
+      vec4 mv = viewMatrix * wp;
+      gl_Position = projectionMatrix * mv;
+      float z = max(-mv.z, 0.01);
+      vDist = distance(wp.xyz, cameraPosition);
+      gl_PointSize = clamp(uSize * projectionMatrix[1][1] * uViewportH * 0.5 / z, 1.5, 14.0);
+      vCol = color; vCount = aCount;
+    }`,
+  fragmentShader: /* glsl */`
+    uniform int uMode; uniform float uDense, uNear, uFar, uOpacity;
+    varying vec3 vCol; varying float vCount; varying float vDist; varying float vClip;
+    ${GLSL_COMMON}
+    void main() {
+      if (vClip > 0.5) discard;
+      vec2 pc = gl_PointCoord - 0.5;
+      if (dot(pc, pc) > 0.25) discard;
+      vec3 c;
+      if (uMode == 0) c = vCol;
+      else if (uMode == 1) c = vCount >= uDense ? toLin(vec3(0.11, 0.91, 0.71)) : toLin(vec3(1.0, 0.83, 0.23));
+      else c = toLin(turbo(1.0 - clamp((vDist - uNear) / max(uFar - uNear, 1e-3), 0.0, 1.0)));
+      gl_FragColor = vec4(c, uOpacity);
+      #include <colorspace_fragment>
+    }`,
+});
+
+const meshMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uMode: { value: 0 }, uOpacity: { value: 1 }, uShade: { value: 1 }, uClipR: { value: 1e9 }, uCenter: { value: new THREE.Vector3() },
+    uNear: { value: 0.2 }, uFar: { value: 5 },
+  },
+  vertexColors: true,
+  side: THREE.DoubleSide,
+  vertexShader: /* glsl */`
+    uniform float uClipR; uniform vec3 uCenter;
+    varying vec3 vCol; varying vec3 vWp; varying float vClip; varying float vDist;
+    void main() {
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWp = wp.xyz; vCol = color;
+      vClip = distance(wp.xyz, uCenter) > uClipR ? 1.0 : 0.0;
+      vDist = distance(wp.xyz, cameraPosition);
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }`,
+  fragmentShader: /* glsl */`
+    uniform int uMode; uniform float uOpacity, uShade, uNear, uFar;
+    varying vec3 vCol; varying vec3 vWp; varying float vClip; varying float vDist;
+    ${GLSL_COMMON}
+    void main() {
+      if (vClip > 0.5) discard;
+      vec3 c;
+      if (uMode == 0) {
+        vec3 n = normalize(cross(dFdx(vWp), dFdy(vWp)));
+        float sh = mix(1.0, 0.72 + 0.28 * abs(dot(n, normalize(vec3(0.3, 0.9, 0.4)))), uShade);
+        c = vCol * sh;
+      } else if (uMode == 1) c = toLin(vec3(0.11, 0.91, 0.71));
+      else c = toLin(turbo(1.0 - clamp((vDist - uNear) / max(uFar - uNear, 1e-3), 0.0, 1.0)));
+      gl_FragColor = vec4(c, uOpacity);
+      #include <colorspace_fragment>
+    }`,
+});
+
+/* =====================================================================
+   3. Voksel xeshli nuqtalar buluti (Spatial Voxel Hashing)
+   ===================================================================== */
+const HB = 131072, HO = 65536;
+function vkey(ix, iy, iz) { return ((ix + HO) * HB + (iy + HO)) * HB + (iz + HO); }
+
+class VoxelCloud {
+  constructor(max, size) {
+    this.points = new THREE.Points(new THREE.BufferGeometry(), pointsMat);
+    this.points.frustumCulled = false;
+    this.alloc(max);
+    this.size = size;
+  }
+  alloc(max) {
+    this.max = max;
+    this.map = new Map();
+    this.count = 0;
+    this.sum = new Float32Array(max * 3);
+    this.csum = new Float32Array(max * 3);
+    this.w = new Float32Array(max);
+    this.pos = new Float32Array(max * 3);
+    this.col = new Float32Array(max * 3);
+    this.cnt = new Float32Array(max);
+    const old = this.points.geometry;
+    const g = new THREE.BufferGeometry();
+    this.aPos = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.aCol = new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage);
+    this.aCnt = new THREE.BufferAttribute(this.cnt, 1).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', this.aPos);
+    g.setAttribute('color', this.aCol);
+    g.setAttribute('aCount', this.aCnt);
+    g.setDrawRange(0, 0);
+    this.points.geometry = g;
+    if (old) old.dispose();
+    this.dmin = Infinity; this.dmax = -1;
+    this.full = false;
+  }
+  reset() {
+    this.map.clear();
+    this.count = 0;
+    this.full = false;
+    this.points.geometry.setDrawRange(0, 0);
+    this.dmin = Infinity; this.dmax = -1;
+  }
+  add(x, y, z, r, g, b, wt = 1) {
+    const s = this.size;
+    const key = vkey(Math.floor(x / s), Math.floor(y / s), Math.floor(z / s));
+    let i = this.map.get(key);
+    if (i === undefined) {
+      if (this.count >= this.max) { this.full = true; return false; }
+      i = this.count++;
+      this.map.set(key, i);
+      this.sum[i * 3] = 0; this.sum[i * 3 + 1] = 0; this.sum[i * 3 + 2] = 0;
+      this.csum[i * 3] = 0; this.csum[i * 3 + 1] = 0; this.csum[i * 3 + 2] = 0;
+      this.w[i] = 0;
+    }
+    const j = i * 3;
+    this.sum[j] += x * wt; this.sum[j + 1] += y * wt; this.sum[j + 2] += z * wt;
+    this.csum[j] += r * wt; this.csum[j + 1] += g * wt; this.csum[j + 2] += b * wt;
+    const W = (this.w[i] += wt);
+    const inv = 1 / W;
+    this.pos[j] = this.sum[j] * inv; this.pos[j + 1] = this.sum[j + 1] * inv; this.pos[j + 2] = this.sum[j + 2] * inv;
+    this.col[j] = this.csum[j] * inv; this.col[j + 1] = this.csum[j + 1] * inv; this.col[j + 2] = this.csum[j + 2] * inv;
+    this.cnt[i] = W;
+    if (i < this.dmin) this.dmin = i;
+    if (i > this.dmax) this.dmax = i;
+    return true;
+  }
+  flush() {
+    if (this.dmax < 0) return;
+    const start = this.dmin, n = this.dmax - this.dmin + 1;
+    for (const [a, k] of [[this.aPos, 3], [this.aCol, 3], [this.aCnt, 1]]) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(start * k, n * k);
+      a.needsUpdate = true;
+    }
+    this.points.geometry.setDrawRange(0, this.count);
+    this.dmin = Infinity; this.dmax = -1;
+  }
+  markAllDirty() {
+    for (const a of [this.aPos, this.aCol, this.aCnt]) { a.clearUpdateRanges(); a.needsUpdate = true; }
+  }
+  snapshot() {
+    const n = this.count;
+    return { n, pos: this.pos.slice(0, n * 3), col: this.col.slice(0, n * 3), w: this.w.slice(0, n) };
+  }
+  restore(snap, keepIdx) {
+    this.reset();
+    for (let i = 0; i < snap.n; i++) {
+      if (keepIdx && !keepIdx[i]) continue;
+      const j = i * 3;
+      this.add(snap.pos[j], snap.pos[j + 1], snap.pos[j + 2], snap.col[j], snap.col[j + 1], snap.col[j + 2], snap.w[i]);
+    }
+    this.markAllDirty();
+    this.points.geometry.setDrawRange(0, this.count);
+    this.dmin = Infinity; this.dmax = -1;
+  }
+  rebuild(newSize, newMax) {
+    const snap = this.snapshot();
+    this.size = newSize;
+    if (newMax && newMax !== this.max) this.alloc(newMax);
+    this.restore(snap);
+  }
+  neighbors(i) {
+    const s = this.size, j = i * 3;
+    const ix = Math.floor(this.pos[j] / s), iy = Math.floor(this.pos[j + 1] / s), iz = Math.floor(this.pos[j + 2] / s);
+    let n = 0;
+    for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy && !dz) continue;
+      if (this.map.has(vkey(ix + dx, iy + dy, iz + dz))) n++;
+    }
+    return n;
+  }
+  hasNear(x, y, z) {
+    const s = this.size;
+    const ix = Math.floor(x / s), iy = Math.floor(y / s), iz = Math.floor(z / s);
+    for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (this.map.has(vkey(ix + dx, iy + dy, iz + dz))) return true;
+    }
+    return false;
+  }
+}
+
+/* =====================================================================
+   4. Depth-Grid Mesh akkumulyatori
+   ===================================================================== */
+class MeshAccum {
+  constructor(maxTris) {
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), meshMat);
+    this.mesh.frustumCulled = false;
+    this.alloc(maxTris);
+  }
+  alloc(maxTris) {
+    this.maxTris = maxTris;
+    this.tris = 0;
+    this.pos = new Float32Array(maxTris * 9);
+    this.col = new Float32Array(maxTris * 9);
+    this.owner = new Map();
+    const old = this.mesh.geometry;
+    const g = new THREE.BufferGeometry();
+    this.aPos = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.aCol = new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', this.aPos);
+    g.setAttribute('color', this.aCol);
+    g.setDrawRange(0, 0);
+    this.mesh.geometry = g;
+    if (old) old.dispose();
+    this.dStart = -1;
+    this.full = false;
+  }
+  reset() {
+    this.tris = 0; this.owner.clear(); this.full = false; this.dStart = -1;
+    this.mesh.geometry.setDrawRange(0, 0);
+  }
+  claim(cellKey, kf) {
+    const o = this.owner.get(cellKey);
+    if (o === undefined) { this.owner.set(cellKey, kf); return true; }
+    return o === kf;
+  }
+  addTri(P, Cc, a, b, c) {
+    if (this.tris >= this.maxTris) { this.full = true; return false; }
+    const o = this.tris * 9;
+    if (this.dStart < 0) this.dStart = this.tris;
+    const idx = [a, b, c];
+    for (let k = 0; k < 3; k++) {
+      const s = idx[k] * 3, d = o + k * 3;
+      this.pos[d] = P[s]; this.pos[d + 1] = P[s + 1]; this.pos[d + 2] = P[s + 2];
+      this.col[d] = Cc[s]; this.col[d + 1] = Cc[s + 1]; this.col[d + 2] = Cc[s + 2];
+    }
+    this.tris++;
+    return true;
+  }
+  flush() {
+    if (this.dStart < 0) return;
+    const start = this.dStart * 9, n = (this.tris - this.dStart) * 9;
+    for (const a of [this.aPos, this.aCol]) { a.clearUpdateRanges(); a.addUpdateRange(start, n); a.needsUpdate = true; }
+    this.mesh.geometry.setDrawRange(0, this.tris * 3);
+    this.dStart = -1;
+  }
+  markAllDirty() { for (const a of [this.aPos, this.aCol]) { a.clearUpdateRanges(); a.needsUpdate = true; } }
+  compact(keepFn) {
+    let w = 0;
+    for (let t = 0; t < this.tris; t++) {
+      const o = t * 9;
+      if (!keepFn(this.pos, o)) continue;
+      if (w !== t) {
+        this.pos.copyWithin(w * 9, o, o + 9);
+        this.col.copyWithin(w * 9, o, o + 9);
+      }
+      w++;
+    }
+    const removed = this.tris - w;
+    this.tris = w;
+    this.full = false;
+    this.markAllDirty();
+    this.mesh.geometry.setDrawRange(0, this.tris * 3);
+    return removed;
+  }
+  resize(newMax) {
+    const n = Math.min(this.tris, newMax);
+    const p = this.pos.slice(0, n * 9), c = this.col.slice(0, n * 9);
+    const owner = this.owner;
+    this.alloc(newMax);
+    this.pos.set(p); this.col.set(c); this.tris = n; this.owner = owner;
+    this.markAllDirty();
+    this.mesh.geometry.setDrawRange(0, n * 3);
+  }
+}
+
+const cloud = new VoxelCloud(S.maxPoints, S.voxel);
+const meshAcc = new MeshAccum(S.maxTris);
+const scanGroup = new THREE.Group();
+scanGroup.add(meshAcc.mesh, cloud.points);
+scene.add(scanGroup);
+
+// Obyekt markazi va XR nishoni
+const centerMarker = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12),
+  new THREE.MeshBasicMaterial({ color: 0x1de9b6, wireframe: true, transparent: true, opacity: 0.25, depthWrite: false }));
+centerMarker.visible = false;
+scene.add(centerMarker);
+const reticle = new THREE.Mesh(new THREE.RingGeometry(0.04, 0.055, 32).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false }));
+reticle.matrixAutoUpdate = false;
+reticle.visible = false;
+scene.add(reticle);
+
+/* =====================================================================
+   5. Qamrov: sferik sektorlar (Mini-radar) va ekran boʻshliqlari
+   ===================================================================== */
+const RAD_AZ = 12, RAD_EL = 6;
+const radar = {
+  cnt: new Uint16Array(RAD_AZ * RAD_EL),
+  reset() { this.cnt.fill(0); },
+  idx(dir) {
+    const az = (Math.atan2(dir.x, -dir.z) * RAD + 360) % 360;
+    const el = Math.asin(clamp(dir.y, -1, 1)) * RAD;
+    const a = Math.min(RAD_AZ - 1, Math.floor(az / (360 / RAD_AZ)));
+    const e = Math.min(RAD_EL - 1, Math.floor((el + 90) / (180 / RAD_EL)));
+    return e * RAD_AZ + a;
+  },
+  add(dir) { const i = this.idx(dir); if (this.cnt[i] < 65000) this.cnt[i]++; },
+  coverage() {
+    let tot = 0, cov = 0;
+    const e0 = S.scenario === 'object' ? 1 : 0;
+    for (let e = e0; e < RAD_EL; e++) for (let a = 0; a < RAD_AZ; a++) { tot++; if (this.cnt[e * RAD_AZ + a] > 0) cov++; }
+    return tot ? cov / tot : 0;
+  },
+};
+const _rv = new THREE.Vector3();
+function radarMark(q, c) {
+  if (S.scenario === 'object' && (ST.objCenterSet || ST.xr)) {
+    _rv.copy(c).sub(ST.objCenter);
+    if (_rv.lengthSq() > 1e-6) radar.add(_rv.normalize());
+  } else {
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+      _rv.set(x * 0.45, y * 0.6, -1).normalize().applyQuaternion(q);
+      radar.add(_rv);
+    }
+  }
+}
+
+const gaps = { GX: 0, GY: 0, counts: null, mask: null, stride: 1, t: 0 };
+const _vp = new THREE.Matrix4();
+function computeGaps(W, H) {
+  if (!S.showGaps || ST.inspect) { gaps.counts = null; return; }
+  const GX = 14, GY = Math.max(8, Math.round(14 * H / W));
+  if (!gaps.counts || gaps.GX !== GX || gaps.GY !== GY) {
+    gaps.GX = GX; gaps.GY = GY;
+    gaps.counts = new Uint32Array(GX * GY);
+    gaps.mask = new Uint8Array(GX * GY);
+  }
+  const counts = gaps.counts, mask = gaps.mask;
+  counts.fill(0); mask.fill(0);
+  arCam.updateMatrixWorld();
+  _vp.multiplyMatrices(arCam.projectionMatrix, arCam.matrixWorldInverse);
+  const m = _vp.elements;
+  const n = cloud.count;
+  const stride = Math.max(1, Math.ceil(n / 15000));
+  gaps.stride = stride;
+  const P = cloud.pos;
+  for (let i = 0; i < n; i += stride) {
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
+    const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (w <= 0.02) continue;
+    const nx = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w;
+    const ny = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
+    if (nx < -1 || nx >= 1 || ny < -1 || ny >= 1) continue;
+    const gx = ((nx + 1) * 0.5 * GX) | 0, gy = ((1 - ny) * 0.5 * GY) | 0;
+    counts[gy * GX + gx]++;
+  }
+  if (S.scenario === 'object' && ST.objCenterSet) {
+    const C = ST.objCenter;
+    const w = m[3] * C.x + m[7] * C.y + m[11] * C.z + m[15];
+    if (w > 0.05) {
+      const cx = ((m[0] * C.x + m[4] * C.y + m[8] * C.z + m[12]) / w + 1) * 0.5 * W;
+      const cy = (1 - (m[1] * C.x + m[5] * C.y + m[9] * C.z + m[13]) / w) * 0.5 * H;
+      const rpx = S.objRadius * arCam.projectionMatrix.elements[5] * H * 0.5 / w;
+      for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++) {
+        const px = (gx + 0.5) * W / GX, py = (gy + 0.5) * H / GY;
+        if ((px - cx) ** 2 + (py - cy) ** 2 < rpx * rpx * 0.8) mask[gy * GX + gx] = 1;
+      }
+    }
+  } else if (n > 300) {
+    mask.fill(1);
+  }
+}
+
+/* =====================================================================
+   6. Orientatsiya: DeviceOrientation -> THREE.Quaternion (Gimbal Lock siz)
+   ===================================================================== */
+const _zee = new THREE.Vector3(0, 0, 1);
+const _euler = new THREE.Euler();
+const _q0 = new THREE.Quaternion();
+const _q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -90° X atrofida (kamera orqaga qaraydi)
+function setDeviceQuaternion(q, alpha, beta, gamma, orient) {
+  // W3C: intrinsic Z-X'-Y'' (alpha, beta, gamma) == three.js da 'YXZ' (Y yuqoriga)
+  _euler.set(beta, alpha, -gamma, 'YXZ');
+  q.setFromEuler(_euler);
+  q.multiply(_q1);
+  q.multiply(_q0.setFromAxisAngle(_zee, -orient)); // ekran orientatsiyasi kompensatsiyasi
+}
+
+const Orient = {
+  target: new THREE.Quaternion(), smooth: new THREE.Quaternion(), has: false, abs: false, lastEvt: 0,
+  compass: null, headingOffset: null, manual: false, manYaw: 0, manPitch: 0,
+  screenAngle() {
+    if (screen.orientation && typeof screen.orientation.angle === 'number') return screen.orientation.angle;
+    return typeof window.orientation === 'number' ? window.orientation : 0;
+  },
+  onEvent(e, isAbs) {
+    if (ST.demo) return;
+    // null sensor qiymatlari (masalan magnitometrsiz qurilmada absolute hodisa null keladi) — eʼtiborsiz
+    if (e.alpha == null && e.beta == null && e.gamma == null) return;
+    if (isAbs) this.abs = true; else if (this.abs && performance.now() - this.lastEvt < 1000) return;
+    const a = (e.alpha || 0) * DEG, b = (e.beta || 0) * DEG, g = (e.gamma || 0) * DEG;
+    setDeviceQuaternion(this.target, a, b, g, this.screenAngle() * DEG);
+    if (!this.has) { this.smooth.copy(this.target); this.has = true; }
+    this.manual = false;
+    this.lastEvt = performance.now();
+    if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) this.compass = e.webkitCompassHeading;
+  },
+  attach() {
+    window.addEventListener('deviceorientationabsolute', (e) => this.onEvent(e, true));
+    window.addEventListener('deviceorientation', (e) => this.onEvent(e, false));
+    window.addEventListener('devicemotion', (e) => {
+      const a = e.acceleration;
+      if (a && a.x != null) ST.linAcc = Math.hypot(a.x, a.y || 0, a.z || 0);
+      const r = e.rotationRate;
+      if (r && r.alpha != null) ST.gyroRate = Math.hypot(r.alpha, r.beta || 0, r.gamma || 0);
+    });
+  },
+  update(dt) {
+    if (ST.demo) {
+      this.target.copy(sim.cam.quaternion);
+      this.smooth.copy(this.target);
+      this.has = true;
+    } else if (this.manual) {
+      _euler.set(this.manPitch, this.manYaw, 0, 'YXZ');
+      this.target.setFromEuler(_euler);
+      if (!this.has) { this.smooth.copy(this.target); this.has = true; }
+    }
+    if (!this.has) return;
+    const k = 1 - Math.exp(-dt * 38); // Slerp past chastotali filtr
+    this.smooth.slerp(this.target, k).normalize();
+  },
+};
+
+function headingOf(q) {
+  const f = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  let h;
+  if (Math.abs(f.y) < 0.9) h = Math.atan2(f.x, -f.z);
+  else {
+    const u = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    if (f.y > 0) u.negate();
+    h = Math.atan2(u.x, -u.z);
+  }
+  h = (h * RAD + 360) % 360;
+  if (!Orient.abs && Orient.compass != null && !ST.xr && !ST.demo) {
+    const off = ((Orient.compass - h + 540) % 360) - 180;
+    Orient.headingOffset = Orient.headingOffset == null ? off : Orient.headingOffset + (((off - Orient.headingOffset + 540) % 360) - 180) * 0.05;
+    h = (h + Orient.headingOffset + 360) % 360;
+  }
+  return h;
+}
+
+/* =====================================================================
+   7. Kamera oqimi va ichki parametrlar (FOV / object-fit: cover)
+   ===================================================================== */
+let stream = null;
+const intr = { vw: 0, vh: 0, f: 0, s: 1, W: 1, H: 1, fs: 1 };
+function frameSource() { return ST.demo ? sim.canvas : video; }
+function srcDims() {
+  if (ST.demo) return [sim.canvas.width, sim.canvas.height];
+  return [video.videoWidth || 0, video.videoHeight || 0];
+}
+function updateIntrinsics() {
+  const [vw, vh] = srcDims();
+  const W = glCanvas.clientWidth || window.innerWidth, H = glCanvas.clientHeight || window.innerHeight;
+  intr.W = W; intr.H = H;
+  if (!vw || !vh) return false;
+  intr.vw = vw; intr.vh = vh;
+  intr.f = (Math.max(vw, vh) / 2) / Math.tan(S.fov * DEG / 2);
+  intr.s = Math.max(W / vw, H / vh); // object-fit: cover
+  intr.fs = intr.f * intr.s;
+  const vfov = 2 * Math.atan((H / 2) / intr.fs) * RAD;
+  if (Math.abs(arCam.fov - vfov) > 1e-3 || Math.abs(arCam.aspect - W / H) > 1e-4) {
+    arCam.fov = vfov; arCam.aspect = W / H; arCam.updateProjectionMatrix();
+  }
+  return true;
+}
+function markerToSrc(u0, scale) {
+  // ekran markeri (markazdan px) -> manba piksel (scale = maqsad/vw)
+  return [(intr.vw / 2 + ST.marker.x / intr.s) * scale, (intr.vh / 2 + ST.marker.y / intr.s) * scale];
+}
+
+async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Bu brauzer kamerani qoʻllab-quvvatlamaydi (HTTPS kerak).');
+  stopCamera();
+  const tries = [
+    { video: { facingMode: { exact: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false },
+    { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+    { video: true, audio: false },
+  ];
+  let lastErr = null;
+  for (const c of tries) {
+    try { stream = await navigator.mediaDevices.getUserMedia(c); break; } catch (e) { lastErr = e; }
+  }
+  if (!stream) throw lastErr || new Error('Kamera ochilmadi');
+  video.srcObject = stream;
+  video.muted = true;
+  video.setAttribute('playsinline', '');
+  await video.play().catch(() => {});
+  await new Promise((res) => {
+    if (video.videoWidth) return res();
+    video.addEventListener('loadedmetadata', () => res(), { once: true });
+    setTimeout(res, 3000);
+  });
+}
+function stopCamera() {
+  if (stream) { for (const t of stream.getTracks()) t.stop(); }
+  stream = null;
+  if (!ST.demo) video.srcObject = null;
+}
+
+/* =====================================================================
+   8. Feature tracker: Shi-Tomasi burchaklar + piramidal Lucas-Kanade
+   ===================================================================== */
+class Pyr {
+  constructor(w, h, levels = 3) {
+    this.levels = [];
+    let W = w, H = h;
+    for (let l = 0; l < levels; l++) {
+      this.levels.push({ w: W, h: H, img: new Float32Array(W * H), gx: new Float32Array(W * H), gy: new Float32Array(W * H) });
+      W = W >> 1; H = H >> 1;
+    }
+  }
+  build(rgba) {
+    const L0 = this.levels[0], n = L0.w * L0.h, img = L0.img;
+    for (let i = 0, j = 0; i < n; i++, j += 4) img[i] = rgba[j] * 0.299 + rgba[j + 1] * 0.587 + rgba[j + 2] * 0.114;
+    for (let l = 1; l < this.levels.length; l++) {
+      const A = this.levels[l - 1], B = this.levels[l];
+      for (let y = 0; y < B.h; y++) for (let x = 0; x < B.w; x++) {
+        const i = (y * 2) * A.w + x * 2;
+        B.img[y * B.w + x] = (A.img[i] + A.img[i + 1] + A.img[i + A.w] + A.img[i + A.w + 1]) * 0.25;
+      }
+    }
+    for (const L of this.levels) {
+      const { w, h, img: I, gx, gy } = L;
+      gx.fill(0); gy.fill(0);
+      for (let y = 1; y < h - 1; y++) {
+        const r = y * w;
+        for (let x = 1; x < w - 1; x++) {
+          const i = r + x;
+          gx[i] = (I[i + 1] - I[i - 1]) * 0.5;
+          gy[i] = (I[i + w] - I[i - w]) * 0.5;
+        }
+      }
+    }
+  }
+}
+function bil(img, w, x, y) {
+  const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * w + x0;
+  return img[i] * (1 - fx) * (1 - fy) + img[i + 1] * fx * (1 - fy) + img[i + w] * (1 - fx) * fy + img[i + w + 1] * fx * fy;
+}
+const WIN = 4, WN = (2 * WIN + 1) * (2 * WIN + 1);
+const _tI = new Float32Array(WN), _tX = new Float32Array(WN), _tY = new Float32Array(WN);
+function lkTrack(P, Q, x, y, gx0, gy0) {
+  const nL = P.levels.length;
+  let gx = gx0 / (1 << (nL - 1)), gy = gy0 / (1 << (nL - 1));
+  let vx = 0, vy = 0;
+  for (let l = nL - 1; l >= 0; l--) {
+    const sc = 1 / (1 << l), px = x * sc, py = y * sc;
+    const A = P.levels[l], B = Q.levels[l], w = A.w, h = A.h;
+    vx = 0; vy = 0;
+    if (px < WIN + 1 || py < WIN + 1 || px > w - WIN - 2 || py > h - WIN - 2) {
+      if (l > 0) { gx *= 2; gy *= 2; continue; }
+      return null;
+    }
+    let gxx = 0, gxy = 0, gyy = 0, k = 0;
+    for (let dy = -WIN; dy <= WIN; dy++) for (let dx = -WIN; dx <= WIN; dx++) {
+      const ix = bil(A.gx, w, px + dx, py + dy), iy = bil(A.gy, w, px + dx, py + dy);
+      _tI[k] = bil(A.img, w, px + dx, py + dy); _tX[k] = ix; _tY[k] = iy;
+      gxx += ix * ix; gxy += ix * iy; gyy += iy * iy; k++;
+    }
+    const det = gxx * gyy - gxy * gxy;
+    if (det < 1e-2 * WN) { if (l > 0) { gx *= 2; gy *= 2; continue; } return null; }
+    for (let it = 0; it < 10; it++) {
+      const qx = px + gx + vx, qy = py + gy + vy;
+      if (qx < WIN + 1 || qy < WIN + 1 || qx > w - WIN - 2 || qy > h - WIN - 2) return null;
+      let bx = 0, by = 0; k = 0;
+      for (let dy = -WIN; dy <= WIN; dy++) for (let dx = -WIN; dx <= WIN; dx++) {
+        const diff = _tI[k] - bil(B.img, w, qx + dx, qy + dy);
+        bx += diff * _tX[k]; by += diff * _tY[k]; k++;
+      }
+      const ex = (gyy * bx - gxy * by) / det, ey = (gxx * by - gxy * bx) / det;
+      vx += ex; vy += ey;
+      if (ex * ex + ey * ey < 0.0009) break;
+    }
+    if (l > 0) { gx = 2 * (gx + vx); gy = 2 * (gy + vy); }
+  }
+  gx += vx; gy += vy;
+  const nx = x + gx, ny = y + gy;
+  const B0 = Q.levels[0];
+  if (nx < WIN + 1 || ny < WIN + 1 || nx > B0.w - WIN - 2 || ny > B0.h - WIN - 2) return null;
+  let err = 0, k = 0;
+  for (let dy = -WIN; dy <= WIN; dy++) for (let dx = -WIN; dx <= WIN; dx++) { err += Math.abs(_tI[k] - bil(B0.img, B0.w, nx + dx, ny + dy)); k++; }
+  return [nx, ny, err / WN];
+}
+
+const TR = {
+  w: 0, h: 0, pyrs: null, flip: 0, prev: null, prevQ: new THREE.Quaternion(), feats: [], frame: 0, rgba: null,
+  canvas: document.createElement('canvas'), ctx: null, nextId: 1,
+  reset() { this.prev = null; this.feats = []; },
+};
+TR.ctx = TR.canvas.getContext('2d', { willReadFrequently: true });
+
+function detectCorners(pyr, maxNew, now) {
+  const L = pyr.levels[0], w = L.w, h = L.h, gx = L.gx, gy = L.gy;
+  const CELL = 12, cw = Math.ceil(w / CELL), ch = Math.ceil(h / CELL);
+  const occ = new Uint8Array(cw * ch);
+  for (const f of TR.feats) { const c = ((f.y / CELL) | 0) * cw + ((f.x / CELL) | 0); if (c >= 0 && c < occ.length) occ[c] = 1; }
+  const best = new Float32Array(cw * ch), bx = new Int16Array(cw * ch), by = new Int16Array(cw * ch);
+  let gmax = 0;
+  const B = 8;
+  for (let y = B; y < h - B; y += 2) for (let x = B; x < w - B; x += 2) {
+    const c = ((y / CELL) | 0) * cw + ((x / CELL) | 0);
+    if (occ[c]) continue;
+    let a = 0, b = 0, d = 0;
+    for (let yy = -2; yy <= 2; yy++) { const r = (y + yy) * w; for (let xx = -2; xx <= 2; xx++) { const i = r + x + xx; const ix = gx[i], iy = gy[i]; a += ix * ix; b += ix * iy; d += iy * iy; } }
+    const tr = (a + d) * 0.5, sc = tr - Math.sqrt(Math.max(0, tr * tr - (a * d - b * b)));
+    if (sc > best[c]) { best[c] = sc; bx[c] = x; by[c] = y; }
+    if (sc > gmax) gmax = sc;
+  }
+  const thr = Math.max(200, gmax * 0.04);
+  const cand = [];
+  for (let c = 0; c < best.length; c++) if (best[c] > thr) cand.push(c);
+  cand.sort((p, q) => best[q] - best[p]);
+  for (let i = 0; i < Math.min(maxNew, cand.length); i++) {
+    const c = cand[i];
+    TR.feats.push({
+      id: TR.nextId++, x: bx[c], y: by[c], ax: bx[c], ay: by[c], aq: ST.quat.clone(), ac: ST.pos.clone(), t0: now,
+      P3: null, n: 0, nominal: false, kf: -1, ku: 0, kv: 0, lastAdd: 0, age: 0,
+    });
+  }
+}
+
+const _qRel = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+function needTracker() {
+  if (ST.xr || ST.inspect) return false;
+  return S.mode === 'flow' || (S.mode === 'ai' && S.scenario === 'room');
+}
+
+function trackerStep(now) {
+  const [vw, vh] = srcDims();
+  if (!vw) return;
+  const long = 192, sc = long / Math.max(vw, vh);
+  const tw = Math.round(vw * sc) & ~1, th = Math.round(vh * sc) & ~1;
+  if (tw !== TR.w || th !== TR.h) {
+    TR.w = tw; TR.h = th; TR.canvas.width = tw; TR.canvas.height = th;
+    TR.pyrs = [new Pyr(tw, th), new Pyr(tw, th)];
+    TR.reset();
+  }
+  try { TR.ctx.drawImage(frameSource(), 0, 0, tw, th); } catch (e) { return; }
+  const id = TR.ctx.getImageData(0, 0, tw, th);
+  TR.rgba = id.data;
+  const cur = TR.pyrs[TR.flip];
+  cur.build(id.data);
+  const f = intr.f * (tw / vw), cx = tw / 2, cy = th / 2;
+  const q = ST.quat;
+
+  if (TR.prev) {
+    _qRel.copy(q).invert().multiply(TR.prevQ); // oldingi kamera -> joriy kamera (giroskop kompensatsiyasi)
+    const keep = [];
+    for (const ft of TR.feats) {
+      _v1.set((ft.x - cx) / f, -(ft.y - cy) / f, -1).applyQuaternion(_qRel);
+      let px = ft.x, py = ft.y;
+      if (_v1.z < -0.2) { px = cx + f * _v1.x / -_v1.z; py = cy - f * _v1.y / -_v1.z; }
+      const r = lkTrack(TR.prev, cur, ft.x, ft.y, px - ft.x, py - ft.y);
+      if (!r || r[2] > 28) continue;
+      const rb = lkTrack(cur, TR.prev, r[0], r[1], ft.x - r[0], ft.y - r[1]);
+      if (!rb || (rb[0] - ft.x) ** 2 + (rb[1] - ft.y) ** 2 > 1.0) continue; // forward-backward tekshiruvi
+      ft.x = r[0]; ft.y = r[1]; ft.age++;
+      keep.push(ft);
+    }
+    TR.feats = keep;
+  }
+  const maxF = S.mode === 'flow' ? 220 : 140;
+  if (TR.feats.length < maxF * 0.75 && TR.frame % 3 === 0) detectCorners(cur, maxF - TR.feats.length, now);
+
+  // Xona rejimida: Visual Odometry (aylanish giroskopdan, siljish optik oqim + 3D nuqtalardan)
+  if (S.scenario === 'room') solvePosition(f, cx, cy, now);
+  if (S.mode === 'flow' && ST.running && !ST.fast) flowMapStep(f, cx, cy, now);
+
+  TR.prev = cur;
+  TR.prevQ.copy(q);
+  TR.flip ^= 1;
+  TR.frame++;
+}
+
+/* --- Visual Odometry: maʼlum aylanishda kamera markazini (3 nomaʼlum) Gauss-Newton bilan topish */
+function projectPt(P, qi, c, f, cx, cy, out) {
+  _v3.copy(P).sub(c).applyQuaternion(qi);
+  const z = -_v3.z;
+  if (z < 0.05) return false;
+  out[0] = cx + f * _v3.x / z; out[1] = cy - f * _v3.y / z;
+  return true;
+}
+const _pr = [0, 0], _pr2 = [0, 0];
+function solvePosition(f, cx, cy, now) {
+  const obs = TR.feats.filter((ft) => ft.P3);
+  ST.voInliers = obs.length;
+  if (obs.length < 10) { ST.poseOk = obs.length > 0; return; }
+  _qi.copy(ST.quat).invert();
+  const c = ST.pos.clone();
+  const e = 1e-3, delta = 2.0;
+  let medErr = 0;
+  for (let iter = 0; iter < 6; iter++) {
+    const A = [0, 0, 0, 0, 0, 0], g = [0, 0, 0];
+    const errs = [];
+    for (const ft of obs) {
+      if (!projectPt(ft.P3, _qi, c, f, cx, cy, _pr)) continue;
+      const ru = ft.x - _pr[0], rv = ft.y - _pr[1];
+      const rn = Math.hypot(ru, rv);
+      errs.push(rn);
+      let wgt = rn < delta ? 1 : delta / rn;
+      if (ft.nominal) wgt *= 0.3;
+      const J = [];
+      for (let k = 0; k < 3; k++) {
+        const cc = c.clone(); cc.setComponent(k, cc.getComponent(k) + e);
+        if (!projectPt(ft.P3, _qi, cc, f, cx, cy, _pr2)) { J.length = 0; break; }
+        J.push([(_pr2[0] - _pr[0]) / e, (_pr2[1] - _pr[1]) / e]);
+      }
+      if (J.length < 3) continue;
+      // JTJ (simmetrik 3x3), JT r
+      A[0] += wgt * (J[0][0] * J[0][0] + J[0][1] * J[0][1]);
+      A[1] += wgt * (J[0][0] * J[1][0] + J[0][1] * J[1][1]);
+      A[2] += wgt * (J[0][0] * J[2][0] + J[0][1] * J[2][1]);
+      A[3] += wgt * (J[1][0] * J[1][0] + J[1][1] * J[1][1]);
+      A[4] += wgt * (J[1][0] * J[2][0] + J[1][1] * J[2][1]);
+      A[5] += wgt * (J[2][0] * J[2][0] + J[2][1] * J[2][1]);
+      g[0] += wgt * (J[0][0] * ru + J[0][1] * rv);
+      g[1] += wgt * (J[1][0] * ru + J[1][1] * rv);
+      g[2] += wgt * (J[2][0] * ru + J[2][1] * rv);
+    }
+    if (errs.length < 8) return;
+    medErr = medianOf(errs);
+    const lam = 1e-3 * (A[0] + A[3] + A[5]) + 1e-6;
+    const a = A[0] + lam, b = A[1], cc = A[2], d = A[3] + lam, ee = A[4], ff = A[5] + lam;
+    const det = a * (d * ff - ee * ee) - b * (b * ff - ee * cc) + cc * (b * ee - d * cc);
+    if (Math.abs(det) < 1e-12) return;
+    const dx = ((d * ff - ee * ee) * g[0] - (b * ff - cc * ee) * g[1] + (b * ee - cc * d) * g[2]) / det;
+    const dy = (-(b * ff - ee * cc) * g[0] + (a * ff - cc * cc) * g[1] - (a * ee - b * cc) * g[2]) / det;
+    const dz = ((b * ee - d * cc) * g[0] - (a * ee - b * cc) * g[1] + (a * d - b * b) * g[2]) / det;
+    c.x += dx; c.y += dy; c.z += dz;
+    if (dx * dx + dy * dy + dz * dz < 1e-8) break;
+  }
+  const jump = c.distanceTo(ST.pos);
+  if (medErr < 3.5 && jump < 0.3 && Number.isFinite(c.x)) {
+    ST.pos.lerp(c, 0.65);
+    ST.poseOk = true;
+  } else {
+    ST.poseOk = false;
+  }
+}
+
+/* --- Rejim 3: optik oqim triangulyatsiyasi */
+function flowMapStep(f, cx, cy, now) {
+  const q = ST.quat, c = ST.pos, rgba = TR.rgba, tw = TR.w;
+  const obj = S.scenario === 'object';
+  const minBase = obj ? 0.012 : 0.025;
+  let added = 0;
+  for (const ft of TR.feats) {
+    const rA = _v1.set((ft.ax - cx) / f, -(ft.ay - cy) / f, -1).normalize().applyQuaternion(ft.aq);
+    const rB = _v2.set((ft.x - cx) / f, -(ft.y - cy) / f, -1).normalize().applyQuaternion(q);
+    const base = c.distanceTo(ft.ac);
+    const cosPar = rA.dot(rB);
+    if (base > minBase && cosPar < Math.cos(1.2 * DEG)) {
+      // oʻrta nuqta (midpoint) triangulyatsiya
+      const w0x = ft.ac.x - c.x, w0y = ft.ac.y - c.y, w0z = ft.ac.z - c.z;
+      const b = cosPar, d = rA.x * w0x + rA.y * w0y + rA.z * w0z, e = rB.x * w0x + rB.y * w0y + rB.z * w0z;
+      const den = 1 - b * b;
+      if (den > 1e-6) {
+        const s = (b * e - d) / den, t = (e - b * d) / den;
+        if (s > 0.05 && t > 0.05) {
+          const p1x = ft.ac.x + rA.x * s, p1y = ft.ac.y + rA.y * s, p1z = ft.ac.z + rA.z * s;
+          const p2x = c.x + rB.x * t, p2y = c.y + rB.y * t, p2z = c.z + rB.z * t;
+          const gap = Math.hypot(p1x - p2x, p1y - p2y, p1z - p2z);
+          const P = new THREE.Vector3((p1x + p2x) / 2, (p1y + p2y) / 2, (p1z + p2z) / 2);
+          const parDeg = Math.acos(clamp(cosPar, -1, 1)) * RAD;
+          let ok = gap < 0.03 * t && t < S.maxDepth;
+          if (ok && obj && ST.objCenterSet && P.distanceTo(ST.objCenter) > S.objRadius) ok = false;
+          if (ok) {
+            if (!ft.P3 || ft.nominal) { ft.P3 = P; ft.n = 1; ft.nominal = false; }
+            else { ft.P3.multiplyScalar(ft.n).add(P).multiplyScalar(1 / (ft.n + 1)); ft.n = Math.min(ft.n + 1, 30); }
+            // xaritaga faqat yetarli parallaks (>=3°) va barqaror (n>=3) triangulyatsiyadan keyin yoziladi
+            if (parDeg >= 3 && ft.n >= 3 && now - ft.lastAdd > 400) {
+              const xi = clamp(Math.round(ft.x), 0, tw - 1), yi = clamp(Math.round(ft.y), 0, TR.h - 1), j = (yi * tw + xi) * 4;
+              cloud.add(ft.P3.x, ft.P3.y, ft.P3.z, SRGB2LIN[rgba[j]], SRGB2LIN[rgba[j + 1]], SRGB2LIN[rgba[j + 2]], 1);
+              ft.lastAdd = now; added++;
+            }
+          }
+        }
+      }
+    } else if (!obj && !ft.P3 && now - ft.t0 > 400) {
+      // boshlangʻich (nominal) chuqurlik: faqat VO uchun, xaritaga yozilmaydi
+      ft.P3 = ft.ac.clone().addScaledVector(rA, S.roomDist);
+      ft.nominal = true;
+    }
+  }
+  if (added) {
+    cloud.flush();
+    if (now - ST.lastKf.t > 400) { radarMark(q, c); ST.lastKf.t = now; }
+  }
+}
+
+/* =====================================================================
+   9. Rejim 1: AI chuqurlik (Web Worker, asinxron kalit-kadrlar)
+   ===================================================================== */
+const aiCanvas = document.createElement('canvas');
+const aiCtx = aiCanvas.getContext('2d', { willReadFrequently: true });
+
+function setAIStatus(text, cls) { const el = $('cAI'); el.textContent = text; el.className = 'chip ' + (cls || ''); }
+
+function initAI(prefer) {
+  if (ST.ai.loading || ST.ai.ready) return;
+  ST.ai.loading = true; ST.ai.failed = false;
+  $('aiBar').hidden = false;
+  $('aiBarFill').style.width = '0%';
+  $('aiBarText').textContent = 'AI model yuklanmoqda… (keyingi safar keshdan tez ochiladi)';
+  setAIStatus('AI: yuklanmoqda', 'wrn');
+  try {
+    if (ST.ai.worker) { ST.ai.worker.terminate(); ST.ai.worker = null; }
+    const src = $('depthWorkerSrc').textContent;
+    const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    const w = new Worker(url, { type: 'module' });
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    w.onmessage = onWorkerMsg;
+    w.onerror = (e) => { console.error('worker', e); aiFailed('Worker xatosi: ' + (e.message || 'yuklanmadi')); };
+    ST.ai.worker = w;
+    w.postMessage({ type: 'init', size: S.aiSize, prefer });
+  } catch (e) {
+    aiFailed('Worker yaratib boʻlmadi: ' + e.message);
+  }
+}
+
+function aiFailed(msg) {
+  ST.ai.loading = false; ST.ai.ready = false; ST.ai.failed = true; ST.isInferring = false;
+  $('aiBar').hidden = true;
+  setAIStatus('AI: xato', 'bad');
+  toast(msg + ' — Optik oqim rejimiga oʻtildi.', 'bad', 6000);
+  if (S.mode === 'ai') setMode('flow');
+}
+
+function onWorkerMsg(ev) {
+  const m = ev.data;
+  switch (m.type) {
+    case 'progress':
+      $('aiBarFill').style.width = clamp(m.pct, 0, 100).toFixed(1) + '%';
+      $('aiBarText').textContent = `AI model: ${m.pct.toFixed(0)}% (${(m.loaded / 1048576).toFixed(1)} / ${(m.total / 1048576).toFixed(1)} MB) — keyingi safar keshdan`;
+      break;
+    case 'status':
+      $('aiBarText').textContent = m.text;
+      break;
+    case 'warn':
+      console.warn('AI backend:', m.msg);
+      break;
+    case 'ready':
+      ST.ai.ready = true; ST.ai.loading = false; ST.ai.device = m.device; ST.ai.dtype = m.dtype;
+      $('aiBar').hidden = true;
+      setAIStatus(`AI: ${m.device.toUpperCase()} ${m.dtype}`, 'ok');
+      toast(`AI chuqurlik modeli tayyor (${m.device.toUpperCase()}, ${m.dtype})`, 'ok');
+      break;
+    case 'error':
+      aiFailed(m.msg);
+      break;
+    case 'inferError':
+      ST.isInferring = false;
+      ST.pendingKf.delete(m.id);
+      console.warn('infer', m.msg);
+      break;
+    case 'depth': {
+      ST.isInferring = false;
+      ST.ai.lastMs = m.ms;
+      const kf = ST.pendingKf.get(m.id);
+      ST.pendingKf.delete(m.id);
+      if (kf && m.width === kf.w && m.height === kf.h) {
+        integrateDepth(kf, m.data);
+        drawDepthThumb(m.data, m.width, m.height);
+      }
+      break;
+    }
+  }
+}
+
+function captureKeyframe(now) {
+  const [vw, vh] = srcDims();
+  if (!vw || !ST.ai.ready || ST.isInferring) return false;
+  const long = clamp(S.aiSize, 196, 384), sc = long / Math.max(vw, vh);
+  const w = Math.round(vw * sc), h = Math.round(vh * sc);
+  if (aiCanvas.width !== w || aiCanvas.height !== h) { aiCanvas.width = w; aiCanvas.height = h; }
+  try { aiCtx.drawImage(frameSource(), 0, 0, w, h); } catch (e) { return false; }
+  const img = aiCtx.getImageData(0, 0, w, h);
+  const id = ++ST.kfId;
+  const kf = {
+    id, w, h, f: intr.f * (w / vw), q: ST.quat.clone(), c: ST.pos.clone(),
+    rgba: new Uint8ClampedArray(img.data), scenario: S.scenario, marker: markerToSrc(0, w / vw),
+  };
+  // Trackerdagi nuqtalarni shu kalit-kadrga bogʻlash (keyin 3D koordinata beriladi)
+  if (TR.w) {
+    const sx = w / TR.w, sy = h / TR.h;
+    for (const ft of TR.feats) { ft.kf = id; ft.ku = ft.x * sx; ft.kv = ft.y * sy; }
+  }
+  ST.pendingKf.set(id, kf);
+  ST.isInferring = true; // parallel inference qulfi
+  ST.inferStart = now;
+  ST.lastKf.q.copy(kf.q); ST.lastKf.c.copy(kf.c); ST.lastKf.t = now;
+  ST.ai.worker.postMessage({ type: 'infer', id, width: w, height: h, buffer: img.data.buffer }, [img.data.buffer]);
+  return true;
+}
+
+function maybeKeyframe(now) {
+  if (!ST.ai.ready || ST.isInferring) {
+    if (ST.isInferring && now - ST.inferStart > 30000) { ST.isInferring = false; ST.pendingKf.clear(); } // osilib qolishdan himoya
+    return;
+  }
+  if (ST.fast) return;
+  if (S.scenario === 'object' && !ST.objCenterSet) setObjectCenter();
+  const ang = ST.quat.angleTo(ST.lastKf.q) * RAD;
+  const dist = ST.pos.distanceTo(ST.lastKf.c);
+  if (ST.forceKf || ST.kfCount === 0 || ((ang >= S.kfAngle || dist >= 0.06) && now - ST.lastKf.t > 150)) {
+    if (captureKeyframe(now)) { ST.forceKf = false; ST.kfCount++; }
+  }
+}
+
+function estimateScale(kf, disp, eps) {
+  const { w, h, f } = kf, cx = w / 2, cy = h / 2;
+  if (kf.scenario === 'object') {
+    const [mu, mv] = kf.marker;
+    const vals = [];
+    const R = Math.max(3, Math.round(w * 0.03));
+    for (let y = Math.round(mv) - R; y <= Math.round(mv) + R; y++) for (let x = Math.round(mu) - R; x <= Math.round(mu) + R; x++) {
+      if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      const d = disp[y * w + x];
+      if (d > eps) vals.push(d);
+    }
+    const dm = medianOf(vals);
+    return Number.isFinite(dm) ? S.objDist * dm : NaN;
+  }
+  // Xona: mavjud xarita bilan masshtabni moslashtirish
+  const n = cloud.count;
+  if (n > 300) {
+    const qi = kf.q.clone().invert();
+    const stride = Math.max(1, Math.floor(n / 2500));
+    const ratios = [];
+    for (let i = 0; i < n; i += stride) {
+      _v3.set(cloud.pos[i * 3], cloud.pos[i * 3 + 1], cloud.pos[i * 3 + 2]).sub(kf.c).applyQuaternion(qi);
+      const z = -_v3.z;
+      if (z < 0.1) continue;
+      const u = Math.round(cx + f * _v3.x / z), v = Math.round(cy - f * _v3.y / z);
+      if (u < 0 || v < 0 || u >= w || v >= h) continue;
+      const d = disp[v * w + u];
+      if (d > eps) ratios.push(z * d);
+    }
+    if (ratios.length >= 40) return medianOf(ratios);
+  }
+  if (ST.k) return ST.k;
+  const all = [];
+  for (let i = 0; i < disp.length; i += 7) if (disp[i] > eps) all.push(disp[i]);
+  return S.roomDist * medianOf(all);
+}
+
+function integrateDepth(kf, disp) {
+  const { w, h, f, q, c, rgba } = kf, cx = w / 2, cy = h / 2;
+  const obj = kf.scenario === 'object';
+  let maxD = 0;
+  for (let i = 0; i < disp.length; i++) if (disp[i] > maxD) maxD = disp[i];
+  if (!(maxD > 0)) return;
+  const eps = maxD * 0.03;
+  const k = estimateScale(kf, disp, eps);
+  if (!Number.isFinite(k) || k <= 0) return;
+  ST.k = obj ? ST.k : (ST.k ? ST.k * 0.3 + k * 0.7 : k);
+
+  const zmin = obj ? Math.max(0.05, S.objDist - S.objRadius * 1.3) : 0.1;
+  const zmax = obj ? S.objDist + S.objRadius * 1.3 : S.maxDepth;
+  const Z = new Float32Array(w * h);
+  for (let i = 0; i < Z.length; i++) {
+    const d = disp[i];
+    const z = d > eps ? k / d : 0;
+    Z[i] = z >= zmin && z <= zmax ? z : 0;
+  }
+  const m = new THREE.Matrix4().makeRotationFromQuaternion(q).elements;
+  const C = ST.objCenter, R2 = S.objRadius * S.objRadius;
+  const inv = 1 / f;
+  // Nuqtalar (voksellarga oʻrtachalashtirib)
+  const sp = w > 220 ? 2 : 1;
+  for (let v = 0; v < h; v += sp) for (let u = 0; u < w; u += sp) {
+    const i = v * w + u, z = Z[i];
+    if (!z) continue;
+    const xc = (u - cx) * inv * z, yc = -(v - cy) * inv * z, zc = -z;
+    const X = m[0] * xc + m[4] * yc + m[8] * zc + c.x;
+    const Y = m[1] * xc + m[5] * yc + m[9] * zc + c.y;
+    const W = m[2] * xc + m[6] * yc + m[10] * zc + c.z;
+    if (obj && ((X - C.x) ** 2 + (Y - C.y) ** 2 + (W - C.z) ** 2) > R2) continue;
+    const j = i * 4;
+    cloud.add(X, Y, W, SRGB2LIN[rgba[j]], SRGB2LIN[rgba[j + 1]], SRGB2LIN[rgba[j + 2]], 1);
+  }
+  // Depth-Grid Mesh (chuqurlik sakrash chegarasi bilan)
+  const g = Math.max(2, Math.round(w / 64));
+  const GW = Math.floor((w - 1) / g) + 1, GH = Math.floor((h - 1) / g) + 1;
+  const GP = new Float32Array(GW * GH * 3), GC = new Float32Array(GW * GH * 3), GZ = new Float32Array(GW * GH);
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+    const u = gx * g, v = gy * g, i = v * w + u, z = Z[i], gi = gy * GW + gx;
+    if (!z) { GZ[gi] = 0; continue; }
+    const xc = (u - cx) * inv * z, yc = -(v - cy) * inv * z, zc = -z;
+    const X = m[0] * xc + m[4] * yc + m[8] * zc + c.x;
+    const Y = m[1] * xc + m[5] * yc + m[9] * zc + c.y;
+    const W = m[2] * xc + m[6] * yc + m[10] * zc + c.z;
+    if (obj && ((X - C.x) ** 2 + (Y - C.y) ** 2 + (W - C.z) ** 2) > R2) { GZ[gi] = 0; continue; }
+    GZ[gi] = z;
+    GP[gi * 3] = X; GP[gi * 3 + 1] = Y; GP[gi * 3 + 2] = W;
+    const j = i * 4;
+    GC[gi * 3] = SRGB2LIN[rgba[j]]; GC[gi * 3 + 1] = SRGB2LIN[rgba[j + 1]]; GC[gi * 3 + 2] = SRGB2LIN[rgba[j + 2]];
+  }
+  const jump = S.jump * (g / 4);
+  const cell = Math.max(S.voxel * 3, 0.025);
+  for (let gy = 0; gy < GH - 1; gy++) for (let gx = 0; gx < GW - 1; gx++) {
+    const a = gy * GW + gx, b = a + 1, cc = a + GW, d = cc + 1;
+    const za = GZ[a], zb = GZ[b], zc2 = GZ[cc], zd = GZ[d];
+    if (!za || !zb || !zc2 || !zd) continue;
+    const zmn = Math.min(za, zb, zc2, zd), zmx = Math.max(za, zb, zc2, zd);
+    if ((zmx - zmn) / zmn > jump) continue; // chuqurlik uzilishi — yirtilmaslik uchun tashlab ketiladi
+    const mx = (GP[a * 3] + GP[d * 3]) * 0.5, my = (GP[a * 3 + 1] + GP[d * 3 + 1]) * 0.5, mz = (GP[a * 3 + 2] + GP[d * 3 + 2]) * 0.5;
+    const key = vkey(Math.floor(mx / cell), Math.floor(my / cell), Math.floor(mz / cell));
+    if (!meshAcc.claim(key, kf.id)) continue; // takroriy qoplamani oldini olish
+    meshAcc.addTri(GP, GC, a, cc, b);
+    meshAcc.addTri(GP, GC, b, cc, d);
+  }
+  cloud.flush();
+  meshAcc.flush();
+  // VO uchun trackerdagi nuqtalarga 3D koordinata berish
+  for (const ft of TR.feats) {
+    if (ft.kf !== kf.id) continue;
+    const u = Math.round(ft.ku), v = Math.round(ft.kv);
+    if (u < 0 || v < 0 || u >= w || v >= h) continue;
+    const z = Z[v * w + u];
+    if (!z) continue;
+    const xc = (u - cx) * inv * z, yc = -(v - cy) * inv * z, zc = -z;
+    ft.P3 = new THREE.Vector3(m[0] * xc + m[4] * yc + m[8] * zc + c.x, m[1] * xc + m[5] * yc + m[9] * zc + c.y, m[2] * xc + m[6] * yc + m[10] * zc + c.z);
+    ft.nominal = false;
+  }
+  radarMark(q, c);
+  if ((cloud.full || meshAcc.full) && !ST.limitWarned) ST.limitWarned = true, toast('Xotira limitiga yetildi — sozlamalarda limitni oshiring yoki zichlikni kamaytiring', 'wrn');
+}
+
+const thumbCtx = $('depthThumb').getContext('2d');
+function drawDepthThumb(disp, w, h) {
+  const tc = $('depthThumb');
+  tc.hidden = ST.inspect;
+  const TW = 96, TH = Math.round(96 * h / w);
+  if (tc.width !== TW || tc.height !== TH) { tc.width = TW; tc.height = TH; }
+  let mn = Infinity, mx = -Infinity;
+  for (let i = 0; i < disp.length; i += 3) { const d = disp[i]; if (d < mn) mn = d; if (d > mx) mx = d; }
+  const img = thumbCtx.createImageData(TW, TH);
+  for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) {
+    const d = disp[Math.floor(y * h / TH) * w + Math.floor(x * w / TW)];
+    const [r, g, b] = turboJS((d - mn) / (mx - mn + 1e-6));
+    const j = (y * TW + x) * 4;
+    img.data[j] = r; img.data[j + 1] = g; img.data[j + 2] = b; img.data[j + 3] = 255;
+  }
+  thumbCtx.putImageData(img, 0, 0);
+}
+
+/* =====================================================================
+   10. Pozitsiya dvigateli
+   ===================================================================== */
+function setObjectCenter() {
+  const [mu, mv] = markerToSrc(0, 1);
+  const ray = new THREE.Vector3((mu - intr.vw / 2) / intr.f, -(mv - intr.vh / 2) / intr.f, -1).normalize().applyQuaternion(ST.quat);
+  ST.objCenter.copy(ST.pos).addScaledVector(ray, S.objDist);
+  ST.objCenterSet = true;
+}
+function updateObjectPose() {
+  // 360° orbital cheklov: kamera markazi = C - R*nur(marker)*d (giroskop kvaternionidan)
+  if (!ST.objCenterSet || !intr.f) return;
+  const [mu, mv] = markerToSrc(0, 1);
+  const ray = _v1.set((mu - intr.vw / 2) / intr.f, -(mv - intr.vh / 2) / intr.f, -1).normalize().applyQuaternion(ST.quat);
+  ST.pos.copy(ST.objCenter).addScaledVector(ray, -S.objDist);
+  ST.poseOk = true;
+}
+
+/* =====================================================================
+   11. Rejim 2: WebXR (ARCore) — depth-sensing, hit-test, dom-overlay
+   ===================================================================== */
+// three.js r170 depth-sensing yoqilganda glBinding.getDepthInformation ni chaqiradi; 'cpu-optimized' sessiyada
+// bu InvalidStateError tashlaydi va render siklini buzadi. Xavfsiz oʻram:
+if (window.XRWebGLBinding && XRWebGLBinding.prototype.getDepthInformation) {
+  const orig = XRWebGLBinding.prototype.getDepthInformation;
+  XRWebGLBinding.prototype.getDepthInformation = function (view) { try { return orig.call(this, view); } catch (e) { return null; } };
+}
+
+const XR = { session: null, refSpace: null, viewerSpace: null, hitSources: [], centerSource: null, glBinding: null, fb: null, camBuf: null, lastHit: null, prevMode: 'ai' };
+
+async function checkXR() {
+  try { ST.xrSupported = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar')); } catch (e) { ST.xrSupported = false; }
+  const b = document.querySelector('#modeSel [data-mode=xr]');
+  if (!ST.xrSupported) b.title = 'Bu qurilmada WebXR immersive-ar mavjud emas';
+}
+
+async function enterXR() {
+  if (!ST.xrSupported) { toast('WebXR (ARCore) bu qurilma/brauzerda qoʻllab-quvvatlanmaydi', 'wrn', 4000); setMode(XR.prevMode); return; }
+  const opts = {
+    requiredFeatures: [],
+    optionalFeatures: ['local-floor', 'hit-test', 'dom-overlay', 'depth-sensing', 'camera-access'],
+    domOverlay: { root: $('ui') },
+    depthSensing: { usagePreference: ['cpu-optimized', 'gpu-optimized'], dataFormatPreference: ['luminance-alpha', 'float32'] },
+  };
+  let session;
+  try { session = await navigator.xr.requestSession('immersive-ar', opts); } // foydalanuvchi bosishida birinchi await
+  catch (e) { toast('WebXR sessiyasi ochilmadi: ' + e.message, 'bad', 5000); setMode(XR.prevMode); return; }
+  stopCamera();
+  video.hidden = true;
+  XR.session = session; ST.xr = true;
+  resetScan(true);
+  renderer.xr.enabled = true;
+  const feats = session.enabledFeatures || [];
+  renderer.xr.setReferenceSpaceType(feats.includes('local-floor') || !session.enabledFeatures ? 'local-floor' : 'local');
+  try { await renderer.xr.setSession(session); }
+  catch (e) { renderer.xr.setReferenceSpaceType('local'); await renderer.xr.setSession(session); }
+  XR.refSpace = renderer.xr.getReferenceSpace();
+  try { XR.glBinding = new XRWebGLBinding(session, gl); } catch (e) { XR.glBinding = null; }
+  try {
+    XR.viewerSpace = await session.requestReferenceSpace('viewer');
+    if (session.requestHitTestSource) {
+      XR.centerSource = await session.requestHitTestSource({ space: XR.viewerSpace });
+      XR.hitSources = [];
+      for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) {
+        try {
+          const ray = new XRRay({ x: 0, y: 0, z: 0, w: 1 }, { x: x * 0.12, y: y * 0.18, z: -1, w: 0 });
+          XR.hitSources.push(await session.requestHitTestSource({ space: XR.viewerSpace, offsetRay: ray }));
+        } catch (e) { /* ixtiyoriy */ }
+      }
+    }
+  } catch (e) { console.warn('hit-test', e); }
+  session.addEventListener('select', () => {
+    if (S.scenario === 'object' && XR.lastHit) {
+      ST.objCenter.copy(XR.lastHit); ST.objCenter.y += S.objRadius * 0.5; ST.objCenterSet = true;
+      toast('Buyum markazi belgilandi', 'ok');
+    }
+  });
+  session.addEventListener('end', onXREnd);
+  const du = session.depthUsage;
+  toast(`WebXR faol. Chuqurlik: ${feats.includes && feats.includes('depth-sensing') ? (du || 'bor') : 'yoʻq (hit-test nuqtalari)'}`, 'ok', 4000);
+  ST.started = true;
+}
+
+function onXREnd() {
+  for (const s of XR.hitSources) { try { s.cancel(); } catch (e) { /* */ } }
+  if (XR.centerSource) { try { XR.centerSource.cancel(); } catch (e) { /* */ } }
+  XR.hitSources = []; XR.centerSource = null; XR.session = null; XR.glBinding = null;
+  if (XR.fb) { gl.deleteFramebuffer(XR.fb); XR.fb = null; }
+  ST.xr = false;
+  renderer.xr.enabled = false;
+  reticle.visible = false;
+  video.hidden = false;
+  renderer.setAnimationLoop(loop);
+  onResize();
+  if (S.mode === 'xr') setMode(XR.prevMode === 'xr' ? 'ai' : XR.prevMode);
+  if (!ST.inspect) startCamera().catch((e) => toast('Kamera: ' + e.message, 'bad'));
+}
+
+function readXRCamera(view) {
+  if (!XR.glBinding || !view.camera) return null;
+  try {
+    const cam = view.camera;
+    const tex = XR.glBinding.getCameraImage(cam);
+    if (!tex) return null;
+    const w = cam.width, h = cam.height;
+    if (!XR.fb) XR.fb = gl.createFramebuffer();
+    const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, XR.fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    let out = null;
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+      if (!XR.camBuf || XR.camBuf.length !== w * h * 4) XR.camBuf = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, XR.camBuf);
+      out = { data: XR.camBuf, w, h };
+    }
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
+    return out;
+  } catch (e) { return null; }
+}
+
+const _m4 = new THREE.Matrix4(), _pinv = new THREE.Matrix4();
+function xrCapture(frame, view) {
+  const session = XR.session;
+  const cam = readXRCamera(view);
+  const colorAt = (nx, ny, Y) => {
+    if (cam) {
+      const x = clamp(Math.round(nx * (cam.w - 1)), 0, cam.w - 1), y = clamp(Math.round((1 - ny) * (cam.h - 1)), 0, cam.h - 1);
+      const j = (y * cam.w + x) * 4;
+      return [SRGB2LIN[cam.data[j]], SRGB2LIN[cam.data[j + 1]], SRGB2LIN[cam.data[j + 2]]];
+    }
+    const [r, g, b] = turboJS(clamp((Y + 0.2) / 2.4, 0, 1));
+    return [SRGB2LIN[r], SRGB2LIN[g], SRGB2LIN[b]];
+  };
+  const obj = S.scenario === 'object' && ST.objCenterSet;
+  const C = ST.objCenter, R2 = S.objRadius * S.objRadius;
+  let depth = null;
+  if (session.depthUsage === 'cpu-optimized') { try { depth = frame.getDepthInformation(view); } catch (e) { depth = null; } }
+  _m4.fromArray(view.transform.matrix);
+  _pinv.fromArray(view.projectionMatrix).invert();
+  if (depth) {
+    const GW = 48, GH = 64;
+    const GP = new Float32Array(GW * GH * 3), GC = new Float32Array(GW * GH * 3), GZ = new Float32Array(GW * GH);
+    for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+      const nx = (gx + 0.5) / GW, ny = (gy + 0.5) / GH, gi = gy * GW + gx;
+      let dm = 0;
+      try { dm = depth.getDepthInMeters(nx, ny); } catch (e) { dm = 0; }
+      if (!(dm > 0.1 && dm < S.maxDepth)) continue;
+      _v1.set(nx * 2 - 1, 1 - ny * 2, 1).applyMatrix4(_pinv); // koʻrinish fazosidagi yoʻnalish
+      if (_v1.z >= 0) continue;
+      _v1.multiplyScalar(dm / -_v1.z).applyMatrix4(_m4);
+      if (obj && _v1.distanceToSquared(C) > R2) continue;
+      GZ[gi] = dm;
+      GP[gi * 3] = _v1.x; GP[gi * 3 + 1] = _v1.y; GP[gi * 3 + 2] = _v1.z;
+      const col = colorAt(nx, ny, _v1.y);
+      GC[gi * 3] = col[0]; GC[gi * 3 + 1] = col[1]; GC[gi * 3 + 2] = col[2];
+      cloud.add(_v1.x, _v1.y, _v1.z, col[0], col[1], col[2], 1);
+    }
+    const cell = Math.max(S.voxel * 3, 0.03), id = ++ST.kfId;
+    for (let gy = 0; gy < GH - 1; gy++) for (let gx = 0; gx < GW - 1; gx++) {
+      const a = gy * GW + gx, b = a + 1, c = a + GW, d = c + 1;
+      const za = GZ[a], zb = GZ[b], zc = GZ[c], zd = GZ[d];
+      if (!za || !zb || !zc || !zd) continue;
+      const zmn = Math.min(za, zb, zc, zd), zmx = Math.max(za, zb, zc, zd);
+      if ((zmx - zmn) / zmn > S.jump * 2) continue;
+      const key = vkey(Math.floor(GP[a * 3] / cell), Math.floor(GP[a * 3 + 1] / cell), Math.floor(GP[a * 3 + 2] / cell));
+      if (!meshAcc.claim(key, id)) continue;
+      meshAcc.addTri(GP, GC, a, c, b);
+      meshAcc.addTri(GP, GC, b, c, d);
+    }
+  } else if (XR.hitSources.length) {
+    for (const src of XR.hitSources) {
+      const res = frame.getHitTestResults(src);
+      if (!res.length) continue;
+      const p = res[0].getPose(XR.refSpace);
+      if (!p) continue;
+      const P = p.transform.position;
+      if (obj && (P.x - C.x) ** 2 + (P.y - C.y) ** 2 + (P.z - C.z) ** 2 > R2) continue;
+      _v1.set(P.x, P.y, P.z).applyMatrix4(_m4.clone().invert());
+      const ndc = _v1.clone().applyMatrix4(_pinv.clone().invert());
+      const col = colorAt((ndc.x + 1) / 2, (1 - ndc.y) / 2, P.y);
+      cloud.add(P.x, P.y, P.z, col[0], col[1], col[2], 1);
+    }
+  }
+  cloud.flush();
+  meshAcc.flush();
+  radarMark(ST.quat, ST.pos);
+}
+
+function xrStep(t, frame) {
+  if (!frame || !XR.refSpace) return;
+  const pose = frame.getViewerPose(XR.refSpace);
+  if (!pose) { ST.poseOk = false; return; }
+  const view = pose.views[0];
+  const o = view.transform.orientation, p = view.transform.position;
+  ST.quat.set(o.x, o.y, o.z, o.w);
+  ST.pos.set(p.x, p.y, p.z);
+  ST.poseOk = true;
+  if (XR.centerSource) {
+    const r = frame.getHitTestResults(XR.centerSource);
+    if (r.length) {
+      const hp = r[0].getPose(XR.refSpace);
+      if (hp) {
+        reticle.visible = true; reticle.matrix.fromArray(hp.transform.matrix);
+        XR.lastHit = new THREE.Vector3(hp.transform.position.x, hp.transform.position.y, hp.transform.position.z);
+      }
+    } else reticle.visible = false;
+  }
+  const now = performance.now();
+  if (ST.running && !ST.fast) {
+    const ang = ST.quat.angleTo(ST.lastKf.q) * RAD, dist = ST.pos.distanceTo(ST.lastKf.c);
+    if ((ST.forceKf || ang >= S.kfAngle || dist >= 0.05) && now - ST.lastKf.t > 250) {
+      ST.forceKf = false;
+      ST.lastKf.q.copy(ST.quat); ST.lastKf.c.copy(ST.pos); ST.lastKf.t = now;
+      xrCapture(frame, view);
+    }
+  }
+  const base = XR.session.renderState.baseLayer;
+  if (base) pointsMat.uniforms.uViewportH.value = base.framebufferHeight;
+}
+
+/* =====================================================================
+   12. Desktop simulyatsiya (Demo)
+   ===================================================================== */
+const sim = {
+  canvas: null, renderer: null, scene: null, cam: null, t: 0, yaw: 0, pitch: -16 * DEG, auto: true, ready: false,
+  init() {
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = 480; this.canvas.height = 640;
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, preserveDrawingBuffer: true });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x9fb4c8);
+    this.cam = new THREE.PerspectiveCamera(S.fov, 480 / 640, 0.02, 50);
+    const tex = (seed, base, n) => {
+      const c = document.createElement('canvas'); c.width = c.height = 256;
+      const x = c.getContext('2d'); x.fillStyle = base; x.fillRect(0, 0, 256, 256);
+      let s = seed; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+      for (let i = 0; i < n; i++) {
+        x.fillStyle = `hsl(${rnd() * 360},${40 + rnd() * 50}%,${25 + rnd() * 55}%)`;
+        const r = 3 + rnd() * 18;
+        if (rnd() < 0.5) x.fillRect(rnd() * 256, rnd() * 256, r * 1.5, r); else { x.beginPath(); x.arc(rnd() * 256, rnd() * 256, r * 0.7, 0, 7); x.fill(); }
+      }
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+    };
+    const floorT = tex(7, '#806a55', 500); floorT.repeat.set(6, 6);
+    const wallT = tex(11, '#c9c2b4', 260); wallT.repeat.set(3, 1.5);
+    const room = new THREE.Mesh(new THREE.BoxGeometry(7, 3, 7), new THREE.MeshStandardMaterial({ map: wallT, side: THREE.BackSide, roughness: 0.9 }));
+    room.position.y = 1.5; this.scene.add(room);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(7, 7).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: floorT, roughness: 0.95 }));
+    floor.position.y = 0.001; this.scene.add(floor);
+    const table = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.75, 40), new THREE.MeshStandardMaterial({ map: tex(3, '#5b3b28', 300), roughness: 0.7 }));
+    table.position.y = 0.375; this.scene.add(table);
+    const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.09, 0.035, 160, 24), new THREE.MeshStandardMaterial({ map: tex(5, '#d84315', 400), roughness: 0.45 }));
+    knot.position.set(0, 0.95, 0); this.scene.add(knot);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), new THREE.MeshStandardMaterial({ map: tex(9, '#1565c0', 300) }));
+    box.position.set(0.17, 0.81, 0.08); box.rotation.y = 0.5; this.scene.add(box);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.07, 32, 16), new THREE.MeshStandardMaterial({ map: tex(13, '#2e7d32', 300) }));
+    ball.position.set(-0.15, 0.82, -0.1); this.scene.add(ball);
+    for (let i = 0; i < 6; i++) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.4 + i * 0.05, 0.6 + (i % 3) * 0.3, 0.4), new THREE.MeshStandardMaterial({ map: tex(20 + i, '#8d6e63', 200) }));
+      const a = i / 6 * Math.PI * 2; b.position.set(Math.sin(a) * 2.9, b.geometry.parameters.height / 2, Math.cos(a) * 2.9); b.lookAt(0, b.position.y, 0); this.scene.add(b);
+    }
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x554433, 1.6));
+    const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(2, 4, 1); this.scene.add(dl);
+    this.ready = true;
+  },
+  update(dt) {
+    if (!this.ready) return;
+    this.t += dt;
+    if (this.auto) {
+      this.yaw += (S.scenario === 'object' ? 14 : 10) * DEG * dt;
+      this.pitch = (S.scenario === 'object' ? -24 : -8) * DEG + Math.sin(this.t * 0.45) * 9 * DEG;
+    }
+    if (Math.abs(this.cam.fov - S.fov * (640 / 640)) > 1e-3) {
+      // FOV slayderi uzun tomonga (balandlik 640) mos
+      this.cam.fov = S.fov; this.cam.updateProjectionMatrix();
+    }
+    if (S.scenario === 'object') {
+      const T = new THREE.Vector3(0, 0.88, 0), R = S.objDist;
+      this.cam.position.set(T.x + R * Math.cos(this.pitch) * Math.sin(this.yaw), T.y - R * Math.sin(this.pitch), T.z + R * Math.cos(this.pitch) * Math.cos(this.yaw));
+      this.cam.lookAt(T);
+    } else {
+      this.cam.position.set(0.25 * Math.sin(this.t * 0.4), 1.5, 0.25 * Math.cos(this.t * 0.31) - 1.2);
+      this.cam.quaternion.setFromEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
+    }
+    this.cam.updateMatrixWorld();
+    this.renderer.render(this.scene, this.cam);
+  },
+};
+
+/* =====================================================================
+   13. HUD (Mi-Kompas uslubida)
+   ===================================================================== */
+const hud = $('hud');
+const hctx = hud.getContext('2d');
+let hudDpr = 1, safeTop = 0;
+function sizeHud() {
+  // env(safe-area-inset-top) ni px da oʻlchash (CSS oʻzgaruvchisi xom matn qaytaradi)
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none';
+  document.body.appendChild(probe);
+  safeTop = probe.offsetHeight || 0;
+  probe.remove();
+  hudDpr = Math.min(window.devicePixelRatio || 1, 2);
+  hud.width = Math.round(hud.clientWidth * hudDpr);
+  hud.height = Math.round(hud.clientHeight * hudDpr);
+}
+const DIRS = { 0: 'SHM', 45: 'SHM-SHQ', 90: 'SHQ', 135: 'JAN-SHQ', 180: 'JAN', 225: 'JAN-GʻAR', 270: 'GʻAR', 315: 'SHM-GʻAR' };
+
+function drawHUD(angles) {
+  const W = hud.clientWidth, H = hud.clientHeight;
+  hctx.setTransform(hudDpr, 0, 0, hudDpr, 0, 0);
+  hctx.clearRect(0, 0, W, H);
+  if (ST.inspect) return;
+  const fs = ST.xr ? H / 2 / Math.tan(30 * DEG) : (intr.fs || H);
+  const cx = W / 2, cy = H / 2;
+
+  // Boʻshliqlar xaritasi (sariq = siyrak, qizil = yetishmaydi)
+  if (gaps.counts && S.showGaps && (ST.running || cloud.count > 0)) {
+    const { GX, GY, counts, mask } = gaps;
+    const cw = W / GX, ch = H / GY, sparse = Math.max(2, Math.round(10 / gaps.stride));
+    hctx.lineWidth = 2;
+    for (let gy = 0; gy < GY; gy++) for (let gx = 0; gx < GX; gx++) {
+      const i = gy * GX + gx;
+      if (!mask[i]) continue;
+      const cnt = counts[i], x = gx * cw, y = gy * ch;
+      if (cnt === 0) {
+        hctx.fillStyle = 'rgba(255,60,60,0.13)'; hctx.fillRect(x, y, cw, ch);
+        hctx.strokeStyle = 'rgba(255,70,70,0.85)';
+        hctx.beginPath();
+        const covered = (xx, yy) => xx >= 0 && yy >= 0 && xx < GX && yy < GY && mask[yy * GX + xx] && counts[yy * GX + xx] > 0;
+        const edge = (xx, yy) => xx < 0 || yy < 0 || xx >= GX || yy >= GY || !mask[yy * GX + xx] || covered(xx, yy);
+        if (edge(gx, gy - 1)) { hctx.moveTo(x, y); hctx.lineTo(x + cw, y); }
+        if (edge(gx, gy + 1)) { hctx.moveTo(x, y + ch); hctx.lineTo(x + cw, y + ch); }
+        if (edge(gx - 1, gy)) { hctx.moveTo(x, y); hctx.lineTo(x, y + ch); }
+        if (edge(gx + 1, gy)) { hctx.moveTo(x + cw, y); hctx.lineTo(x + cw, y + ch); }
+        hctx.stroke();
+      } else if (cnt < sparse) {
+        hctx.fillStyle = 'rgba(255,212,59,0.16)'; hctx.fillRect(x, y, cw, ch);
+      }
+    }
+  }
+
+  // Sunʼiy gorizont + pitch shkalasi
+  hctx.save();
+  hctx.translate(cx, cy);
+  hctx.rotate(angles.rollRad);
+  hctx.strokeStyle = 'rgba(255,255,255,0.9)'; hctx.fillStyle = 'rgba(255,255,255,0.85)';
+  hctx.font = '11px system-ui'; hctx.textAlign = 'left'; hctx.textBaseline = 'middle';
+  for (let k = -80; k <= 80; k += 10) {
+    const rel = angles.pitchRad - k * DEG;
+    if (Math.abs(rel) > 55 * DEG) continue;
+    const y = fs * Math.tan(rel);
+    const len = k === 0 ? Math.min(W * 0.42, 220) : 36;
+    hctx.lineWidth = k === 0 ? 2.5 : 1.2;
+    hctx.strokeStyle = k === 0 ? 'rgba(29,233,182,0.95)' : 'rgba(255,255,255,0.55)';
+    hctx.beginPath();
+    if (k === 0) { hctx.moveTo(-len, y); hctx.lineTo(-24, y); hctx.moveTo(24, y); hctx.lineTo(len, y); }
+    else { hctx.moveTo(-len, y); hctx.lineTo(-12, y); hctx.moveTo(12, y); hctx.lineTo(len, y); hctx.fillText(String(k), len + 4, y); }
+    hctx.stroke();
+  }
+  hctx.restore();
+  // markaziy nishon
+  hctx.strokeStyle = '#fff'; hctx.lineWidth = 2;
+  hctx.beginPath(); hctx.moveTo(cx - 14, cy); hctx.lineTo(cx - 5, cy); hctx.moveTo(cx + 5, cy); hctx.lineTo(cx + 14, cy); hctx.moveTo(cx, cy - 5); hctx.lineTo(cx, cy + 5); hctx.stroke();
+
+  // Buyum rejimi: markaz nishoni va buyum sferasi
+  if (S.scenario === 'object' && !ST.xr) {
+    const mx = cx + ST.marker.x, my = cy + ST.marker.y, rr = fs * S.objRadius / S.objDist;
+    hctx.strokeStyle = 'rgba(29,233,182,0.9)'; hctx.setLineDash([6, 6]); hctx.lineWidth = 1.5;
+    hctx.beginPath(); hctx.arc(mx, my, rr, 0, Math.PI * 2); hctx.stroke(); hctx.setLineDash([]);
+    hctx.beginPath(); hctx.arc(mx, my, 9, 0, Math.PI * 2); hctx.moveTo(mx - 16, my); hctx.lineTo(mx + 16, my); hctx.moveTo(mx, my - 16); hctx.lineTo(mx, my + 16); hctx.stroke();
+  }
+
+  // Kompas lentasi (yuqorida)
+  const tapeY = safeTop + 8;
+  const tapeW = Math.min(W - 16, 520), tx0 = cx - tapeW / 2, pxPerDeg = tapeW / 90;
+  hctx.fillStyle = 'rgba(10,16,24,0.72)'; hctx.fillRect(tx0, tapeY, tapeW, 32);
+  hctx.save(); hctx.beginPath(); hctx.rect(tx0, tapeY, tapeW, 32); hctx.clip();
+  hctx.textAlign = 'center'; hctx.textBaseline = 'top';
+  const h0 = angles.heading;
+  for (let d = Math.floor((h0 - 50) / 5) * 5; d <= h0 + 50; d += 5) {
+    const x = cx + (d - h0) * pxPerDeg, dn = ((d % 360) + 360) % 360;
+    const major = dn % 30 === 0;
+    hctx.strokeStyle = 'rgba(255,255,255,0.7)'; hctx.lineWidth = major ? 1.6 : 1;
+    hctx.beginPath(); hctx.moveTo(x, tapeY + 22); hctx.lineTo(x, tapeY + (major ? 12 : 17)); hctx.stroke();
+    if (dn % 45 === 0) { hctx.fillStyle = dn === 0 ? '#ff5252' : '#1de9b6'; hctx.font = 'bold 10px system-ui'; hctx.fillText(DIRS[dn], x, tapeY + 1); }
+    else if (major) { hctx.fillStyle = '#cfd8dc'; hctx.font = '10px system-ui'; hctx.fillText(String(dn), x, tapeY + 1); }
+  }
+  hctx.restore();
+  hctx.fillStyle = '#1de9b6';
+  hctx.beginPath(); hctx.moveTo(cx - 6, tapeY + 32); hctx.lineTo(cx + 6, tapeY + 32); hctx.lineTo(cx, tapeY + 24); hctx.fill();
+
+  // Mini-radar (sferik qamrov sektorlari)
+  const bottomH = ST.inspect ? 0 : ($('bottom').offsetHeight || 190);
+  const R = Math.min(58, W * 0.15), rx = W - R - 12, ry = H - bottomH - R - 14;
+  hctx.fillStyle = 'rgba(10,16,24,0.7)'; hctx.beginPath(); hctx.arc(rx, ry, R + 6, 0, Math.PI * 2); hctx.fill();
+  for (let e = 0; e < RAD_EL; e++) {
+    const r0 = R * (RAD_EL - 1 - e) / RAD_EL, r1 = R * (RAD_EL - e) / RAD_EL;
+    for (let a = 0; a < RAD_AZ; a++) {
+      const cnt = radar.cnt[e * RAD_AZ + a];
+      const a0 = (-90 + a * 360 / RAD_AZ) * DEG, a1 = (-90 + (a + 1) * 360 / RAD_AZ) * DEG;
+      const excluded = S.scenario === 'object' && e === 0;
+      hctx.fillStyle = excluded ? 'rgba(80,80,80,0.25)' : cnt === 0 ? 'rgba(255,82,82,0.35)' : cnt < 3 ? 'rgba(255,212,59,0.75)' : 'rgba(29,233,182,0.85)';
+      hctx.beginPath(); hctx.arc(rx, ry, r1, a0, a1); hctx.arc(rx, ry, r0, a1, a0, true); hctx.closePath(); hctx.fill();
+      hctx.strokeStyle = 'rgba(0,0,0,0.5)'; hctx.lineWidth = 0.6; hctx.stroke();
+    }
+  }
+  // joriy yoʻnalish
+  let dir;
+  if (S.scenario === 'object' && ST.objCenterSet) dir = _v2.copy(ST.pos).sub(ST.objCenter).normalize();
+  else dir = _v2.set(0, 0, -1).applyQuaternion(ST.quat);
+  const daz = Math.atan2(dir.x, -dir.z), del = Math.asin(clamp(dir.y, -1, 1));
+  const dr = R * (1 - (del + Math.PI / 2) / Math.PI);
+  hctx.fillStyle = '#fff'; hctx.beginPath(); hctx.arc(rx + Math.sin(daz) * dr, ry - Math.cos(daz) * dr, 4.5, 0, Math.PI * 2); hctx.fill();
+  hctx.fillStyle = '#ff5252'; hctx.font = 'bold 10px system-ui'; hctx.textAlign = 'center'; hctx.textBaseline = 'bottom';
+  hctx.fillText('SHM', rx, ry - R - 6);
+  hctx.fillStyle = '#cfd8dc'; hctx.textBaseline = 'top'; hctx.font = '9px system-ui';
+  hctx.fillText(S.scenario === 'object' ? 'markaz=tepa' : 'markaz=yuqori', rx, ry + R + 7);
+}
+
+/* =====================================================================
+   14. UI bogʻlash
+   ===================================================================== */
+function segActive(sel, attr, val) { document.querySelectorAll(`${sel} button`).forEach((b) => b.classList.toggle('on', b.dataset[attr] === val)); }
+
+function setMode(mode) {
+  const prev = S.mode;
+  if (mode === 'xr') {
+    if (ST.demo) { toast('Demo rejimida WebXR ishlamaydi', 'wrn'); return; }
+    XR.prevMode = prev === 'xr' ? 'ai' : prev;
+    S.mode = 'xr'; segActive('#modeSel', 'mode', 'xr');
+    enterXR();
+    return;
+  }
+  if (prev === 'xr' && XR.session) { XR.prevMode = mode; S.mode = mode; XR.session.end(); }
+  S.mode = mode;
+  segActive('#modeSel', 'mode', mode);
+  saveSettings();
+  TR.reset();
+  if (mode === 'ai' && !ST.ai.ready && ST.started) initAI();
+  $('depthThumb').hidden = mode !== 'ai' || !ST.kfCount;
+  $('cMode').textContent = mode === 'ai' ? 'Rejim 1: AI' : mode === 'flow' ? 'Rejim 3: Optik oqim' : 'Rejim 2: WebXR';
+}
+function setScenario(sc) {
+  if (sc === S.scenario) return;
+  S.scenario = sc;
+  segActive('#scenSel', 'scen', sc);
+  saveSettings();
+  if (cloud.count > 0) toast('Ssenariy oʻzgardi — yangi skan uchun ⟲ bosing', 'wrn');
+  else {
+    // ssenariyga mos boshlangʻich zichlik: buyum — 1 sm, xona — 2.5 sm voksel
+    S.voxel = sc === 'object' ? 0.01 : 0.025;
+    $('voxel').value = S.voxel; $('vVoxel').textContent = (S.voxel * 100).toFixed(1) + ' sm';
+    cloud.rebuild(S.voxel);
+    saveSettings();
+  }
+  ST.objCenterSet = false;
+  TR.reset();
+}
+
+document.querySelectorAll('#modeSel button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+document.querySelectorAll('#scenSel button').forEach((b) => b.addEventListener('click', () => setScenario(b.dataset.scen)));
+
+function setRunning(on) {
+  ST.running = on;
+  const b = $('btnScan');
+  b.classList.toggle('rec', on);
+  b.textContent = on ? '■' : '▶';
+  if (on) {
+    if (S.scenario === 'object' && !ST.objCenterSet && !ST.xr) setObjectCenter();
+    if (S.mode === 'ai' && !ST.ai.ready) { initAI(); toast('AI model hali yuklanmoqda — tayyor boʻlgach kadrlar yoziladi', 'wrn'); }
+  }
+}
+$('btnScan').addEventListener('click', () => { if (!ST.started) return; setRunning(!ST.running); });
+$('btnKf').addEventListener('click', () => {
+  if (!ST.started) return;
+  if (S.mode === 'ai' && !ST.ai.ready) { toast('AI hali tayyor emas', 'wrn'); return; }
+  ST.forceKf = true;
+  if (!ST.running) {
+    // pauzada ham bitta kadr olish
+    const wasRunning = ST.running; ST.running = true;
+    if (S.mode === 'ai') { if (S.scenario === 'object' && !ST.objCenterSet) setObjectCenter(); maybeKeyframe(performance.now()); }
+    ST.running = wasRunning;
+  }
+  toast('📸 Kalit-kadr', 'info', 900);
+});
+$('btnReset').addEventListener('click', () => resetScan(false));
+$('btnResetAll').addEventListener('click', () => { resetScan(false); $('sheet').hidden = true; });
+$('btnSettings').addEventListener('click', () => { $('sheet').hidden = false; });
+$('btnCloseSheet').addEventListener('click', () => { $('sheet').hidden = true; });
+$('btnReloadAI').addEventListener('click', () => {
+  if (ST.ai.worker) ST.ai.worker.terminate();
+  ST.ai.worker = null; ST.ai.ready = false; ST.ai.loading = false; ST.isInferring = false; ST.pendingKf.clear();
+  initAI();
+});
+
+function resetScan(silent) {
+  cloud.reset(); meshAcc.reset(); radar.reset(); TR.reset();
+  ST.k = null; ST.kfCount = 0; ST.pendingKf.clear(); ST.isInferring = false;
+  ST.limitWarned = false;
+  ST.objCenterSet = false; ST.pos.set(0, 0, 0); ST.lastKf.t = 0; ST.lastKf.q.set(0, 0, 0, 0);
+  pointsMat.uniforms.uClipR.value = 1e9; meshMat.uniforms.uClipR.value = 1e9;
+  if (!silent) toast('Skan tozalandi', 'info', 1200);
+}
+
+// Slayderlar
+const SLIDERS = [
+  ['fov', 'vFov', (v) => v.toFixed(1) + '°'],
+  ['voxel', 'vVoxel', (v) => (v * 100).toFixed(1) + ' sm'],
+  ['kfAngle', 'vKf', (v) => v.toFixed(1) + '°'],
+  ['speedLimit', 'vSpeed', (v) => v.toFixed(0) + '°/s'],
+  ['jump', 'vJump', (v) => (v * 100).toFixed(0) + '%'],
+  ['aiSize', 'vAi', (v) => v.toFixed(0) + ' px'],
+  ['objDist', 'vDist', (v) => v.toFixed(2) + ' m'],
+  ['objRadius', 'vRad', (v) => v.toFixed(2) + ' m'],
+  ['roomDist', 'vRoom', (v) => v.toFixed(1) + ' m'],
+  ['maxDepth', 'vMaxD', (v) => v.toFixed(1) + ' m'],
+  ['maxPoints', 'vMaxP', (v) => fmtInt(v)],
+  ['maxTris', 'vMaxT', (v) => fmtInt(v)],
+];
+let rebuildTimer = 0;
+for (const [key, lab, fmt] of SLIDERS) {
+  const el = $(key);
+  el.value = S[key];
+  $(lab).textContent = fmt(S[key]);
+  el.addEventListener('input', () => {
+    S[key] = parseFloat(el.value);
+    $(lab).textContent = fmt(S[key]);
+    saveSettings();
+    if (key === 'voxel' || key === 'maxPoints') {
+      clearTimeout(rebuildTimer);
+      rebuildTimer = setTimeout(() => { cloud.rebuild(S.voxel, S.maxPoints); pointsMat.uniforms.uSize.value = Math.max(0.003, S.voxel * 0.7); }, 350);
+    }
+    if (key === 'maxTris') { clearTimeout(rebuildTimer); rebuildTimer = setTimeout(() => meshAcc.resize(S.maxTris), 350); }
+    if (key === 'aiSize' && ST.ai.worker) ST.ai.worker.postMessage({ type: 'size', size: S.aiSize });
+  });
+}
+for (const key of ['showPoints', 'showMesh', 'showGaps']) {
+  const el = $(key);
+  el.checked = !!S[key];
+  el.addEventListener('change', () => { S[key] = el.checked; saveSettings(); });
+}
+pointsMat.uniforms.uSize.value = Math.max(0.003, S.voxel * 0.7);
+
+// Ekranga bosish: buyum markazini belgilash; Demo/giroskopsiz: barmoq bilan aylantirish
+const touch = $('touch');
+let drag = null;
+touch.addEventListener('pointerdown', (e) => {
+  drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now() };
+  touch.setPointerCapture(e.pointerId);
+});
+touch.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  const k = (S.fov * DEG) / Math.max(intr.W, intr.H);
+  if (ST.demo) { sim.auto = false; sim.yaw -= dx * k; sim.pitch = clamp(sim.pitch - dy * k, -85 * DEG, 85 * DEG); }
+  else if (Orient.manual) { Orient.manYaw += dx * k; Orient.manPitch = clamp(Orient.manPitch + dy * k, -89 * DEG, 89 * DEG); }
+});
+touch.addEventListener('pointerup', (e) => {
+  if (!drag) return;
+  const moved = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy);
+  const dt = performance.now() - drag.t;
+  drag = null;
+  if (moved < 10 && dt < 400 && S.scenario === 'object' && !ST.xr && ST.started) {
+    if (cloud.count > 0 && ST.objCenterSet) { toast('Markazni oʻzgartirish uchun avval ⟲ bilan skanni tozalang', 'wrn'); return; }
+    const W = intr.W, H = intr.H;
+    ST.marker.x = clamp(e.clientX - W / 2, -W * 0.35, W * 0.35);
+    ST.marker.y = clamp(e.clientY - H / 2, -H * 0.3, H * 0.3);
+    setObjectCenter();
+    toast('🎯 Buyum markazi belgilandi', 'ok', 1500);
+  }
+});
+touch.addEventListener('dblclick', () => { if (ST.demo) sim.auto = true; });
+
+/* =====================================================================
+   15. 3D koʻrish va tozalash (Inspect Mode)
+   ===================================================================== */
+let inspectView = 'mesh';
+const inspCenter = new THREE.Vector3();
+let inspRadius = 1;
+
+function modelBounds() {
+  const n = cloud.count, P = cloud.pos;
+  const box = new THREE.Box3();
+  if (n === 0 && meshAcc.tris === 0) return null;
+  const stride = Math.max(1, Math.floor(n / 50000));
+  for (let i = 0; i < n; i += stride) box.expandByPoint(_v1.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]));
+  const M = meshAcc.pos;
+  const ts = Math.max(1, Math.floor(meshAcc.tris / 20000));
+  for (let t = 0; t < meshAcc.tris; t += ts) box.expandByPoint(_v1.set(M[t * 9], M[t * 9 + 1], M[t * 9 + 2]));
+  return box;
+}
+
+function enterInspect() {
+  if (cloud.count === 0 && meshAcc.tris === 0) { toast('Hali 3D maʼlumot yoʻq — avval skanerlang', 'wrn'); return; }
+  if (XR.session) { XR.session.end(); }
+  setRunning(false);
+  ST.inspect = true;
+  stopCamera(); // track.stop() — batareya va kamera boʻshatiladi
+  video.hidden = true;
+  $('bottom').hidden = true; $('topbar').hidden = true; $('statusLine').hidden = true; $('depthThumb').hidden = true;
+  $('touch').hidden = true; $('warn').hidden = true; $('aiBar').hidden = true;
+  $('inspectBar').hidden = false; $('inspectTop').hidden = false;
+  scene.background = new THREE.Color(0x0b1016);
+  const box = modelBounds();
+  if (S.scenario === 'object' && ST.objCenterSet) inspCenter.copy(ST.objCenter); else box.getCenter(inspCenter);
+  inspRadius = Math.max(0.05, box.getSize(_v1).length() / 2);
+  inspCam.position.copy(inspCenter).add(new THREE.Vector3(0.5, 0.45, 0.75).normalize().multiplyScalar(inspRadius * 2.4));
+  inspCam.near = inspRadius / 200; inspCam.far = inspRadius * 50; inspCam.updateProjectionMatrix();
+  controls.target.copy(inspCenter);
+  controls.enabled = true;
+  controls.update();
+  centerMarker.visible = false;
+  $('clipSlider').value = 100; updateClip();
+  setView(meshAcc.tris > 0 ? 'mesh' : 'points');
+  onResize();
+}
+function exitInspect() {
+  ST.inspect = false;
+  controls.enabled = false;
+  scene.background = null;
+  pointsMat.uniforms.uClipR.value = 1e9; meshMat.uniforms.uClipR.value = 1e9;
+  $('inspectBar').hidden = true; $('inspectTop').hidden = true;
+  $('bottom').hidden = false; $('topbar').hidden = false; $('statusLine').hidden = false; $('touch').hidden = false;
+  video.hidden = false;
+  if (ST.demo) { video.srcObject = sim.canvas.captureStream(30); video.play().catch(() => {}); }
+  else startCamera().catch((e) => toast('Kamera: ' + e.message, 'bad'));
+  TR.reset();
+  onResize();
+}
+function setView(v) {
+  inspectView = v;
+  segActive('#viewSel', 'view', v);
+}
+document.querySelectorAll('#viewSel button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+$('btnInspect').addEventListener('click', enterInspect);
+$('btnBack').addEventListener('click', exitInspect);
+
+function clipRadius() {
+  const v = parseFloat($('clipSlider').value);
+  return v >= 100 ? 1e9 : Math.max(0.02, (v / 100) * inspRadius * 1.6);
+}
+function updateClip() {
+  const r = clipRadius();
+  for (const m of [pointsMat, meshMat]) { m.uniforms.uClipR.value = r; m.uniforms.uCenter.value.copy(inspCenter); }
+  $('vClip').textContent = r > 1e8 ? '∞' : r.toFixed(2) + ' m';
+}
+$('clipSlider').addEventListener('input', updateClip);
+
+$('btnApplyClip').addEventListener('click', () => {
+  const r = clipRadius();
+  if (r > 1e8) { toast('Avval slayder bilan kesish radiusini tanlang', 'wrn'); return; }
+  const r2 = r * r, C = inspCenter;
+  const snap = cloud.snapshot();
+  const keep = new Uint8Array(snap.n);
+  for (let i = 0; i < snap.n; i++) keep[i] = ((snap.pos[i * 3] - C.x) ** 2 + (snap.pos[i * 3 + 1] - C.y) ** 2 + (snap.pos[i * 3 + 2] - C.z) ** 2) <= r2 ? 1 : 0;
+  cloud.restore(snap, keep);
+  const removed = meshAcc.compact((P, o) => {
+    for (let k = 0; k < 9; k += 3) if ((P[o + k] - C.x) ** 2 + (P[o + k + 1] - C.y) ** 2 + (P[o + k + 2] - C.z) ** 2 > r2) return false;
+    return true;
+  });
+  $('clipSlider').value = 100; updateClip();
+  toast(`Kesildi: ${fmtInt(snap.n - cloud.count)} nuqta, ${fmtInt(removed)} uchburchak olib tashlandi`, 'ok');
+});
+
+$('btnClean').addEventListener('click', () => {
+  toast('Tozalanmoqda…', 'info', 900);
+  setTimeout(() => {
+    const snap = cloud.snapshot();
+    const keep = new Uint8Array(snap.n);
+    let rem = 0;
+    for (let i = 0; i < snap.n; i++) {
+      const nb = cloud.neighbors(i);
+      keep[i] = nb >= 3 || (nb >= 1 && snap.w[i] >= 3) ? 1 : 0;
+      if (!keep[i]) rem++;
+    }
+    cloud.restore(snap, keep);
+    const remT = meshAcc.compact((P, o) => {
+      const x = (P[o] + P[o + 3] + P[o + 6]) / 3, y = (P[o + 1] + P[o + 4] + P[o + 7]) / 3, z = (P[o + 2] + P[o + 5] + P[o + 8]) / 3;
+      const e1 = Math.hypot(P[o] - P[o + 3], P[o + 1] - P[o + 4], P[o + 2] - P[o + 5]);
+      const e2 = Math.hypot(P[o + 3] - P[o + 6], P[o + 4] - P[o + 7], P[o + 5] - P[o + 8]);
+      const e3 = Math.hypot(P[o] - P[o + 6], P[o + 1] - P[o + 7], P[o + 2] - P[o + 8]);
+      const mx = Math.max(e1, e2, e3), mn = Math.min(e1, e2, e3);
+      if (mn > 0 && mx / mn > 8) return false; // choʻzilgan (shovqinli) uchburchak
+      return cloud.hasNear(x, y, z);
+    });
+    toast(`Tozalandi: ${fmtInt(rem)} shovqin nuqta, ${fmtInt(remT)} uchburchak`, 'ok');
+  }, 30);
+});
+
+/* =====================================================================
+   16. Eksport (rasmiy Three.js eksportchilari)
+   ===================================================================== */
+function buildExport(wantMesh, wantPoints) {
+  const r = clipRadius(), r2 = r * r, C = inspCenter;
+  const inside = (x, y, z) => r > 1e8 || ((x - C.x) ** 2 + (y - C.y) ** 2 + (z - C.z) ** 2) <= r2;
+  const box = modelBounds() || new THREE.Box3(new THREE.Vector3(), new THREE.Vector3());
+  const off = new THREE.Vector3(); box.getCenter(off); off.y = box.min.y; // modelni koordinata boshiga, polga
+  const group = new THREE.Group();
+  group.name = 'AR_Skan';
+  const disposables = [];
+  let mesh = null, points = null;
+  if (wantMesh && meshAcc.tris > 0) {
+    const P = meshAcc.pos, Cc = meshAcc.col;
+    const keep = [];
+    for (let t = 0; t < meshAcc.tris; t++) {
+      const o = t * 9;
+      if (inside(P[o], P[o + 1], P[o + 2]) && inside(P[o + 3], P[o + 4], P[o + 5]) && inside(P[o + 6], P[o + 7], P[o + 8])) keep.push(t);
+    }
+    if (keep.length) {
+      const pos = new Float32Array(keep.length * 9), col = new Float32Array(keep.length * 9);
+      keep.forEach((t, i) => {
+        for (let k = 0; k < 9; k += 3) {
+          pos[i * 9 + k] = P[t * 9 + k] - off.x; pos[i * 9 + k + 1] = P[t * 9 + k + 1] - off.y; pos[i * 9 + k + 2] = P[t * 9 + k + 2] - off.z;
+        }
+        col.set(Cc.subarray(t * 9, t * 9 + 9), i * 9);
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.computeVertexNormals();
+      const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      mesh = new THREE.Mesh(g, m); mesh.name = 'Skan_Mesh';
+      group.add(mesh); disposables.push(g, m);
+    }
+  }
+  if (wantPoints && cloud.count > 0) {
+    const n = cloud.count, P = cloud.pos, Cc = cloud.col;
+    const pos = [], col = [];
+    for (let i = 0; i < n; i++) {
+      const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
+      if (!inside(x, y, z)) continue;
+      pos.push(x - off.x, y - off.y, z - off.z); col.push(Cc[i * 3], Cc[i * 3 + 1], Cc[i * 3 + 2]);
+    }
+    if (pos.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      const m = new THREE.PointsMaterial({ vertexColors: true, size: S.voxel });
+      points = new THREE.Points(g, m); points.name = 'Skan_Nuqtalar';
+      group.add(points); disposables.push(g, m);
+    }
+  }
+  group.updateMatrixWorld(true);
+  return { group, mesh, points, dispose: () => disposables.forEach((d) => d.dispose()) };
+}
+
+function download(data, name, mime) {
+  const blob = data instanceof Blob ? data : new Blob([data], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  toast(`⬇️ ${name} (${(blob.size / 1048576).toFixed(2)} MB)`, 'ok', 4000);
+}
+function stamp() {
+  const d = new Date(), p = (x) => String(x).padStart(2, '0');
+  return `skan_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+async function doExport(fmt) {
+  const ptsPref = $('expPoints').checked;
+  const name = stamp();
+  let ex = null;
+  try {
+    if (fmt === 'glb') {
+      ex = buildExport(true, true);
+      if (!ex.group.children.length) throw new Error('Eksport uchun maʼlumot yoʻq');
+      const res = await new Promise((resolve, reject) => new GLTFExporter().parse(ex.group, resolve, reject, { binary: true }));
+      if (!(res instanceof ArrayBuffer)) throw new Error('GLB natijasi ArrayBuffer emas');
+      download(res, name + '.glb', 'model/gltf-binary');
+    } else if (fmt === 'obj') {
+      ex = buildExport(!ptsPref, ptsPref || meshAcc.tris === 0);
+      const obj = ex.mesh || ex.points;
+      if (!obj) throw new Error('Eksport uchun maʼlumot yoʻq');
+      const txt = new OBJExporter().parse(obj);
+      download(txt, name + '.obj', 'text/plain');
+    } else if (fmt === 'ply') {
+      ex = buildExport(!ptsPref, ptsPref || meshAcc.tris === 0);
+      const obj = ex.mesh || ex.points; // PLYExporter: mesh va pointsni aralashtirib boʻlmaydi
+      if (!obj) throw new Error('Eksport uchun maʼlumot yoʻq');
+      const res = await new Promise((resolve) => new PLYExporter().parse(obj, resolve, { binary: true, littleEndian: true }));
+      if (!res) throw new Error('PLY yaratilmadi');
+      download(res, name + '.ply', 'application/octet-stream');
+    } else if (fmt === 'stl') {
+      ex = buildExport(true, false);
+      if (!ex.mesh) throw new Error('STL faqat mesh uchun — AI yoki WebXR rejimida skanerlang');
+      const dv = new STLExporter().parse(ex.mesh, { binary: true });
+      download(dv, name + '.stl', 'model/stl');
+    }
+  } catch (e) {
+    console.error(e);
+    toast('Eksport xatosi: ' + e.message, 'bad', 5000);
+  } finally {
+    if (ex) ex.dispose();
+  }
+}
+document.querySelectorAll('[data-fmt]').forEach((b) => b.addEventListener('click', () => doExport(b.dataset.fmt)));
+
+/* =====================================================================
+   17. Ishga tushirish, ruxsatlar, hayot sikli
+   ===================================================================== */
+async function requestSensorPermission() {
+  const reqs = [];
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') reqs.push(DeviceOrientationEvent.requestPermission());
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') reqs.push(DeviceMotionEvent.requestPermission());
+  const res = await Promise.allSettled(reqs);
+  return res.every((r) => r.status === 'fulfilled' && r.value === 'granted');
+}
+
+async function startReal() {
+  // iOS: requestPermission() foydalanuvchi bosishi ichida, birinchi navbatda
+  const permP = requestSensorPermission();
+  $('btnStart').disabled = true;
+  const ok = await permP;
+  if (!ok) toast('Giroskop ruxsati berilmadi — barmoq bilan aylantirish rejimi', 'wrn', 4000);
+  try {
+    await startCamera();
+  } catch (e) {
+    $('btnStart').disabled = false;
+    toast('Kamera ochilmadi: ' + e.message, 'bad', 6000);
+    return;
+  }
+  Orient.attach();
+  $('start').hidden = true;
+  ST.started = true;
+  setTimeout(() => {
+    if (!Orient.has && !ST.demo) {
+      Orient.manual = true;
+      toast('Giroskop topilmadi — barmoq bilan surib aylantiring', 'wrn', 5000);
+    }
+  }, 1800);
+  setMode(S.mode);
+  if (S.mode === 'ai') initAI();
+  onResize();
+}
+
+function startDemo() {
+  ST.demo = true;
+  sim.init();
+  sim.update(0);
+  video.srcObject = sim.canvas.captureStream(30);
+  video.play().catch(() => {});
+  $('start').hidden = true;
+  ST.started = true;
+  setMode(S.mode === 'xr' ? 'ai' : S.mode);
+  if (S.mode === 'ai') initAI();
+  toast('Demo: virtual xona. Surib aylantiring, ikki marta bosib avtomatik rejimga qayting.', 'info', 5000);
+  onResize();
+}
+$('btnStart').addEventListener('click', startReal);
+$('btnDemo').addEventListener('click', startDemo);
+
+document.addEventListener('visibilitychange', () => {
+  if (ST.demo || ST.xr) return;
+  if (document.hidden) { if (stream) { stopCamera(); ST.pausedByHide = true; } setRunning(false); }
+  else if (ST.pausedByHide && !ST.inspect) { ST.pausedByHide = false; startCamera().catch((e) => toast('Kamera: ' + e.message, 'bad')); TR.reset(); }
+});
+window.addEventListener('pagehide', () => { stopCamera(); if (ST.ai.worker) ST.ai.worker.terminate(); });
+
+function onResize() {
+  const W = window.innerWidth, H = window.innerHeight;
+  if (!renderer.xr.isPresenting) renderer.setSize(W, H, false);
+  inspCam.aspect = W / H; inspCam.updateProjectionMatrix();
+  sizeHud();
+  const v = new THREE.Vector2(); renderer.getDrawingBufferSize(v);
+  pointsMat.uniforms.uViewportH.value = v.y;
+  updateIntrinsics(); // tracker oʻlcham oʻzgarsa trackerStep ichida oʻzi qayta yaratiladi
+}
+window.addEventListener('resize', onResize);
+if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', () => setTimeout(onResize, 200));
+else window.addEventListener('orientationchange', () => setTimeout(onResize, 200));
+
+/* =====================================================================
+   18. Asosiy sikl (60 FPS; AI alohida oqimda)
+   ===================================================================== */
+let lastT = performance.now(), lastTrk = 0, lastGap = 0, lastStats = 0;
+const anglesOut = { pitchRad: 0, rollRad: 0, heading: 0 };
+const _eul = new THREE.Euler();
+
+function motionCheck(dt, now) {
+  const a = ST.prevQuat.lengthSq() > 0 ? ST.quat.angleTo(ST.prevQuat) / Math.max(dt, 1e-3) * RAD : 0;
+  ST.prevQuat.copy(ST.quat);
+  ST.angSpeed = ST.angSpeed * 0.8 + a * 0.2;
+  const speed = Math.max(ST.angSpeed, ST.gyroRate * 0.9);
+  const tooFast = speed > S.speedLimit || ST.linAcc > 4.0;
+  if (tooFast) ST.fastUntil = now + 350;
+  ST.fast = now < ST.fastUntil;
+  $('warn').hidden = !(ST.fast && ST.running && !ST.inspect);
+}
+
+function updateStats(now) {
+  $('sPitch').textContent = (anglesOut.pitchRad * RAD).toFixed(1) + '°';
+  $('sRoll').textContent = (anglesOut.rollRad * RAD).toFixed(1) + '°';
+  $('sAz').textContent = anglesOut.heading.toFixed(0) + '°';
+  $('sPts').textContent = fmtInt(cloud.count);
+  $('sTris').textContent = fmtInt(meshAcc.tris);
+  $('sCov').textContent = (radar.coverage() * 100).toFixed(0) + '%';
+  $('cFps').textContent = ST.fps.toFixed(0) + ' FPS';
+  const pose = $('cPose');
+  if (ST.xr) { pose.textContent = ST.poseOk ? '6DoF: kuzatilmoqda' : '6DoF: yoʻqotildi'; pose.className = 'chip ' + (ST.poseOk ? 'ok' : 'bad'); }
+  else if (S.scenario === 'object') { pose.textContent = ST.objCenterSet ? 'Orbita: faol' : 'Markazni belgilang'; pose.className = 'chip ' + (ST.objCenterSet ? 'ok' : 'wrn'); }
+  else { pose.textContent = `VO: ${ST.voInliers} nuqta`; pose.className = 'chip ' + (ST.poseOk ? 'ok' : 'wrn'); }
+  if (S.mode === 'ai' && ST.ai.ready) setAIStatus(`AI: ${ST.ai.device.toUpperCase()} ${ST.ai.lastMs ? (ST.ai.lastMs / 1000).toFixed(2) + 's' : ''}${ST.isInferring ? ' ⏳' : ''}`, 'ok');
+}
+
+function loop(t, frame) {
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - lastT) / 1000);
+  lastT = now;
+  ST.fpsAcc += dt; ST.fpsN++;
+  if (ST.fpsAcc > 0.5) { ST.fps = ST.fpsN / ST.fpsAcc; ST.fpsAcc = 0; ST.fpsN = 0; }
+  if (ST.contextLost) return;
+
+  if (ST.xr && renderer.xr.isPresenting) {
+    xrStep(t, frame);
+    motionCheck(dt, now);
+  } else if (ST.started && !ST.inspect) {
+    if (ST.demo) sim.update(dt);
+    Orient.update(dt);
+    ST.quat.copy(Orient.smooth);
+    motionCheck(dt, now);
+    const hasVideo = updateIntrinsics();
+    if (hasVideo) {
+      if (S.scenario === 'object') {
+        if (!ST.objCenterSet && Orient.has) setObjectCenter();
+        updateObjectPose();
+      }
+      if (needTracker() && now - lastTrk > 30) { lastTrk = now; trackerStep(now); }
+      if (ST.running && S.mode === 'ai') maybeKeyframe(now);
+    }
+  }
+
+  // AR kamerani pozitsiyalash (1:1 ustma-ust)
+  arCam.position.copy(ST.pos);
+  arCam.quaternion.copy(ST.quat);
+  arCam.updateMatrixWorld();
+
+  // Koʻrinish materiallari
+  if (ST.inspect) {
+    controls.update();
+    const v = inspectView;
+    cloud.points.visible = v === 'points' || v === 'depth' || meshAcc.tris === 0;
+    meshAcc.mesh.visible = (v === 'mesh' || v === 'wire' || v === 'depth') && meshAcc.tris > 0;
+    pointsMat.uniforms.uMode.value = v === 'depth' ? 2 : 0;
+    meshMat.uniforms.uMode.value = v === 'depth' ? 2 : 0;
+    meshMat.wireframe = v === 'wire';
+    meshMat.uniforms.uOpacity.value = 1; meshMat.transparent = false; meshMat.depthWrite = true;
+    meshMat.uniforms.uShade.value = 1;
+    const dc = inspCam.position.distanceTo(inspCenter);
+    for (const m of [pointsMat, meshMat]) { m.uniforms.uNear.value = Math.max(0.01, dc - inspRadius); m.uniforms.uFar.value = dc + inspRadius; }
+    const bs = new THREE.Vector2(); renderer.getDrawingBufferSize(bs); pointsMat.uniforms.uViewportH.value = bs.y;
+    pointsMat.uniforms.uSize.value = Math.max(0.003, S.voxel * 0.9);
+    renderer.render(scene, inspCam);
+  } else {
+    cloud.points.visible = S.showPoints;
+    meshAcc.mesh.visible = S.showMesh && meshAcc.tris > 0;
+    pointsMat.uniforms.uMode.value = 1;
+    pointsMat.uniforms.uSize.value = Math.max(0.002, S.voxel * 0.45);
+    pointsMat.uniforms.uDense.value = S.mode === 'flow' ? 2 : 3;
+    meshMat.uniforms.uMode.value = 1;
+    meshMat.wireframe = true;
+    meshMat.transparent = true; meshMat.uniforms.uOpacity.value = 0.35; meshMat.depthWrite = false;
+    centerMarker.visible = S.scenario === 'object' && ST.objCenterSet && ST.started;
+    if (centerMarker.visible) { centerMarker.position.copy(ST.objCenter); centerMarker.scale.setScalar(S.objRadius); }
+    if (ST.started) {
+      if (now - lastGap > 200) { lastGap = now; computeGaps(intr.W, intr.H); }
+      renderer.render(scene, arCam);
+    }
+  }
+
+  if (ST.started) {
+    _eul.setFromQuaternion(ST.quat, 'YXZ');
+    anglesOut.pitchRad = _eul.x;
+    anglesOut.rollRad = _eul.z;
+    anglesOut.heading = headingOf(ST.quat);
+    drawHUD(anglesOut);
+    if (now - lastStats > 250) { lastStats = now; updateStats(now); }
+  }
+}
+
+/* =====================================================================
+   19. Boshlangʻich holat
+   ===================================================================== */
+segActive('#modeSel', 'mode', S.mode);
+segActive('#scenSel', 'scen', S.scenario);
+$('cMode').textContent = S.mode === 'ai' ? 'Rejim 1: AI' : 'Rejim 3: Optik oqim';
+if (!window.isSecureContext) $('secureNote').textContent = '⚠️ Sahifa HTTPS orqali ochilmagan — kamera va datchiklar ishlamaydi. GitHub Pages (https://) dan oching.';
+$('envNote').textContent = `WebGPU: ${navigator.gpu ? 'bor' : 'yoʻq (WASM ishlatiladi)'} · crossOriginIsolated: ${self.crossOriginIsolated ? 'ha' : 'yoʻq (1 oqimli WASM)'} · Three.js r${THREE.REVISION}`;
+checkXR();
+onResize();
+renderer.setAnimationLoop(loop);
+
+// Sinov/diagnostika uchun (konsoldan)
+window.__ar3d = { Orient, onWorkerMsg, intr, THREE, S, ST, cloud, meshAcc, radar, TR, sim, setMode, setScenario, setRunning, doExport, enterInspect, exitInspect, buildExport, resetScan };
+</script>
+</body>
+</html>
